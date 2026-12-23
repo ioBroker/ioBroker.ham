@@ -82,15 +82,21 @@ describe('Changes of plugins in config.json', () => {
         assert.strictEqual(mergePluginChanges(dir, { platforms: edited }), null);
     });
 
-    it('takes over the values of entries without a name if the user did not change them', () => {
-        const [first, second] = ['1', '2'].map(host => ({ platform: 'TV', host, key: 'old' }));
-        const withBridge = { ...first, _bridge: { port: 1 } };
-        run({ platforms: [first, second] }, { platforms: [first, second].map(e => ({ ...e, key: `new${e.host}` })) });
-        assert.deepStrictEqual(mergePluginChanges(dir, { platforms: [second, withBridge] }), {
-            platforms: [
-                { ...second, key: 'new2' },
-                { ...withBridge, key: 'new1' },
-            ],
+    it('ignores the changes of entries without a name, also if a plugin changed their order', () => {
+        const [first, second] = ['1', '2'].map(host => ({ platform: 'TV', host, key: `old${host}` }));
+        const config = { platforms: [first, second] };
+        run(config, { platforms: [first, second].map(entry => ({ ...entry, key: 'new' })) });
+        assert.strictEqual(mergePluginChanges(dir, config), null);
+        run(config, { platforms: [second, first] });
+        assert.strictEqual(mergePluginChanges(dir, config), null);
+        assert.strictEqual(mergePluginChanges(dir, { platforms: [first] }), null);
+    });
+
+    it('takes over the changes of an entry with child bridge settings', () => {
+        const withBridge = { ...ring, _bridge: { port: 1 }, debug: true };
+        run({ platforms: [hue, ring] }, { platforms: [hue, { ...ring, refreshToken: 'new' }] });
+        assert.deepStrictEqual(mergePluginChanges(dir, { platforms: [withBridge, hue] }), {
+            platforms: [{ ...withBridge, refreshToken: 'new' }, hue],
         });
     });
 
@@ -106,6 +112,31 @@ describe('Changes of plugins in config.json', () => {
             mergePluginChanges(dir, { platforms: [{ ...hue, users: { bridge1: 'a', bridge2: 'user' } }] }),
             { platforms: [{ ...hue, users: { bridge1: 'new', bridge2: 'user' } }] },
         );
+    });
+
+    it('finds the entries if a plugin changed their order', () => {
+        const second = { ...ring, name: 'Second' };
+        run({ platforms: [ring, hue, second] }, { platforms: [hue, { ...second, refreshToken: 'new' }, ring] });
+        assert.deepStrictEqual(mergePluginChanges(dir, { platforms: [ring, hue, second] }), {
+            platforms: [ring, hue, { ...second, refreshToken: 'new' }],
+        });
+    });
+
+    it('does not mix entries if a plugin replaced one by another', () => {
+        run({ platforms: [ring, hue] }, { platforms: [hue, { platform: 'TV', name: 'TV', key: 'new' }] });
+        assert.strictEqual(mergePluginChanges(dir, { platforms: [ring, hue] }), null);
+    });
+
+    it('ignores entries that differ only in their child bridge', () => {
+        const [first, second] = [1, 2].map(port => ({ ...ring, _bridge: { port } }));
+        run({ platforms: [first, second] }, { platforms: [first, { ...second, refreshToken: 'new' }] });
+        assert.strictEqual(mergePluginChanges(dir, { platforms: [first, second] }), null);
+    });
+
+    it('ignores an entry that the user replaced by two others of the same plugin', () => {
+        const [first, second] = ['Door', 'Garden'].map(name => ({ ...ring, name }));
+        run({ platforms: [ring] }, { platforms: [{ ...ring, refreshToken: 'new' }] });
+        assert.strictEqual(mergePluginChanges(dir, { platforms: [first, second] }), null);
     });
 
     it('takes over a changed array only if the user did not change it', () => {
@@ -149,6 +180,14 @@ describe('Changes of plugins in config.json', () => {
         run({ platforms: [ring, second] }, { platforms: [ring, { ...second, refreshToken: 'new' }] });
         assert.deepStrictEqual(mergePluginChanges(dir, { platforms: [second, ring] }), {
             platforms: [{ ...second, refreshToken: 'new' }, ring],
+        });
+    });
+
+    it('finds an entry by its name if an entry of another plugin has the same name', () => {
+        const entries = [ring, { ...ring, name: 'Second' }, { ...hue, name: 'Ring' }];
+        run({ platforms: entries }, { platforms: [{ ...ring, refreshToken: 'new' }, entries[1], entries[2]] });
+        assert.deepStrictEqual(mergePluginChanges(dir, { platforms: entries }), {
+            platforms: [{ ...ring, refreshToken: 'new' }, entries[1], entries[2]],
         });
     });
 

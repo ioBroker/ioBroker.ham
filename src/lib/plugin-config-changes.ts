@@ -16,22 +16,19 @@ function getEntries(config: WrapperConfig, section: 'platforms' | 'accessories')
     return Array.isArray(entries) ? entries.filter(isObject) : [];
 }
 
-/** The wrapper does not write the child bridge settings */
-function withoutBridge({ _bridge, ...entry }: ConfigEntry): ConfigEntry {
-    return entry;
-}
+type EntryComparison = (a: ConfigEntry, b: ConfigEntry) => boolean;
+
+const isSamePlugin: EntryComparison = (a, b) => a.platform === b.platform && a.accessory === b.accessory;
+const isSameName: EntryComparison = (a, b) => isSamePlugin(a, b) && a.name === b.name;
 
 /**
- * Returns the counterpart of an entry of `ownList` in `list`, or null if it is not clear which one it is. A single entry
- * of a plugin is always the counterpart, because it can have a new name.
+ * Returns the counterpart of an entry of `ownList` in `list`, or null if it is not clear which one it is: a comparison
+ * must match exactly one entry in both lists. The only entry of a plugin may have another name.
  */
 function findCounterpart(entry: ConfigEntry, ownList: ConfigEntry[], list: ConfigEntry[]): ConfigEntry | null {
-    const isSamePlugin = (other: ConfigEntry): boolean =>
-        other.platform === entry.platform && other.accessory === entry.accessory;
-    const isSameName = (other: ConfigEntry): boolean => isSamePlugin(other) && other.name === entry.name;
     for (const isSame of [isSamePlugin, isSameName]) {
-        const found = list.filter(isSame);
-        if (found.length === 1 && ownList.filter(isSame).length === 1) {
+        const found = list.filter(other => isSame(entry, other));
+        if (found.length === 1 && ownList.filter(other => isSame(entry, other)).length === 1) {
             return found[0];
         }
     }
@@ -41,8 +38,7 @@ function findCounterpart(entry: ConfigEntry, ownList: ConfigEntry[], list: Confi
 /** Every object has these properties, writing into them would change the prototype of all objects */
 const PROTOTYPE_KEYS = ['__proto__', 'constructor'];
 
-function applyChanges(target: ConfigEntry, written: ConfigEntry, current: ConfigEntry): boolean {
-    let changed = false;
+function applyChanges(target: ConfigEntry, written: ConfigEntry, current: ConfigEntry): void {
     for (const [key, currentValue] of Object.entries(current)) {
         const writtenValue = written[key];
         const targetValue = target[key];
@@ -50,13 +46,11 @@ function applyChanges(target: ConfigEntry, written: ConfigEntry, current: Config
             continue;
         }
         if (isObject(currentValue) && isObject(writtenValue) && isObject(targetValue)) {
-            changed = applyChanges(targetValue, writtenValue, currentValue) || changed;
+            applyChanges(targetValue, writtenValue, currentValue);
         } else if (isDeepStrictEqual(targetValue, writtenValue)) {
             target[key] = currentValue;
-            changed = true;
         }
     }
-    return changed;
 }
 
 /** Must be called after config.json was written and before Homebridge starts, see {@link mergePluginChanges} */
@@ -74,7 +68,8 @@ export function forgetWrittenConfig(configDir: string): void {
  * fails, but the adapter writes the file again at every start.
  *
  * Only changed and added values in the `platforms` and `accessories` entries are used. Values that the user changed in
- * the meantime win. An array is one value.
+ * the meantime win. An array is one value. Several entries of the same plugin need different names, otherwise their changes
+ * are ignored: values, e.g. a token, must not get into the wrong entry.
  *
  * @returns the configuration with the changes of the plugins, or null if there are none
  * @throws {Error} if one of the files cannot be read or is no valid JSON
@@ -86,27 +81,17 @@ export function mergePluginChanges(configDir: string, wrapperConfig: WrapperConf
     }
     const [written, current] = files.map(file => parseWrapperConfig(readFileSync(file, 'utf8')));
     const merged = structuredClone(wrapperConfig);
-    let changed = false;
     for (const section of ['platforms', 'accessories'] as const) {
         const writtenEntries = getEntries(written, section);
         const currentEntries = getEntries(current, section);
         const targetEntries = getEntries(merged, section);
-        const unchangedEntries = writtenEntries.map(writtenEntry =>
-            targetEntries.find(entry => isDeepStrictEqual(withoutBridge(entry), withoutBridge(writtenEntry))),
-        );
-        for (const [i, entry] of currentEntries.entries()) {
-            const writtenEntry =
-                currentEntries.length === writtenEntries.length
-                    ? writtenEntries[i]
-                    : findCounterpart(entry, currentEntries, writtenEntries);
-            const target =
-                writtenEntry &&
-                (unchangedEntries[writtenEntries.indexOf(writtenEntry)] ??
-                    findCounterpart(writtenEntry, writtenEntries, targetEntries));
+        for (const entry of currentEntries) {
+            const writtenEntry = findCounterpart(entry, currentEntries, writtenEntries);
+            const target = writtenEntry && findCounterpart(writtenEntry, writtenEntries, targetEntries);
             if (target) {
-                changed = applyChanges(target, writtenEntry, entry) || changed;
+                applyChanges(target, writtenEntry, entry);
             }
         }
     }
-    return changed ? merged : null;
+    return isDeepStrictEqual(merged, wrapperConfig) ? null : merged;
 }
