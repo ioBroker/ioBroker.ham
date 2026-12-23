@@ -51,7 +51,7 @@
     "@tsconfig/node22": "^22.0.6",
     "@types/node": "^22.20.5",
     "ts-node": "^10.9.2",
-    "typescript": "~6.0.3"
+    "typescript": "~7.1.2"
   },
   "main": "build/main.js",
   "files": [
