@@ -14,7 +14,7 @@
         "@iobroker/gui-components": "^10.3.10",
         "@mui/icons-material": "^9.5.0",
         "@mui/material": "^9.5.0",
-        "@rjsf/core": "^6.11.0",
+        "@rjsf/core": "^6.11.1",
         "@rjsf/mui": "^6.11.0",
         "@rjsf/utils": "^6.11.0",
         "@rjsf/validator-ajv8": "^6.11.0",
