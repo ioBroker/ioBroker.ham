@@ -203,7 +203,13 @@ function createHandlerConfig(overrides = {}) {
     const calls = { updateDev: [], updateChannel: [], updateState: [], setState: [], startFailed: [], log: [] };
     const log = level => message => calls.log.push({ level, message });
     const config = {
-        logger: { info: log('info'), warn: log('warn'), debug: log('debug'), silly: log('silly') },
+        logger: {
+            pluginInfo: log('pluginInfo'),
+            info: log('info'),
+            warn: log('warn'),
+            debug: log('debug'),
+            silly: log('silly'),
+        },
         timers: immediateTimers,
         homebridgeConfigPath: path.join(__dirname, 'tmp'),
         updateDev: async (...args) => {

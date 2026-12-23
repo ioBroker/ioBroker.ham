@@ -79,6 +79,8 @@ export interface WrapperConfig {
 
 /** Logger handed to the handlers and to the wrapper. `info` is mapped to the ioBroker debug level. */
 export interface HamLogger {
+    /** Info messages of the Homebridge plugins, they are written with the ioBroker info level */
+    pluginInfo(message: string): void;
     info(message: string): void;
     warn(message: string): void;
     debug(message: string): void;

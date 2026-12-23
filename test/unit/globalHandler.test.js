@@ -4,6 +4,7 @@ const assert = require('node:assert');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
+const { pathToFileURL } = require('node:url');
 const {
     requireBuild,
     createLamp,
@@ -122,6 +123,7 @@ function createHomebridge2(dir) {
     static setDebugEnabled(enabled = true) {
         globalThis.__hamTest.debug = enabled;
     }
+    log() {}
 }
 `,
         'homebridge/dist/server.js': `import hap from '@homebridge/hap-nodejs';
@@ -819,6 +821,17 @@ describe('GlobalHandler', () => {
             });
             return { handler, calls };
         }
+
+        it('passes the info messages of the plugins to the adapter', async () => {
+            const { calls } = await initHomebridge2();
+            const file = path.join(tmpDir, 'hb2', 'node_modules', 'homebridge', 'dist', 'logger.js');
+            const { Logger } = await import(pathToFileURL(file).href);
+            Logger.prototype.log.call({ prefix: 'Ecobee' }, 'info', 'Enter the code');
+            assert.deepStrictEqual(
+                calls.log.filter(({ level }) => level === 'pluginInfo'),
+                [{ level: 'pluginInfo', message: '[Ecobee] Enter the code' }],
+            );
+        });
 
         it('reports an error of the asynchronous start', async () => {
             const { handler, calls } = await initHomebridge2();
