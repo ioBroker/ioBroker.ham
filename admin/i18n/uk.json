@@ -7,7 +7,7 @@
     "Use insecure Homebridge mode": "Використовувати незахищений режим Homebridge",
     "Global Homebridge path": "Шлях до глобального Homebridge",
     "Global Homebridge config directory path": "Шлях до каталогу конфігурації глобального Homebridge",
-    "Check out the new Admin-tab \"Homebridge\" (needs to be activated manually) for a more convenient way to install Homebridge plugins and configure them (Beta).": "Спробуйте нову вкладку адміністратора \"Homebridge\" (її потрібно активувати вручну), щоб зручніше встановлювати та налаштовувати плагіни Homebridge (бета).",
+    "Check out the new Admin-tab \"Homebridge\" (needs to be activated manually) for a more convenient way to install Homebridge plugins and configure them (Beta).": "Спробуйте нову вкладку \"Homebridge\" в Admin (її потрібно активувати вручну), щоб зручніше встановлювати та налаштовувати плагіни Homebridge (бета).",
     "Additional NPM modules": "Додаткові модулі NPM",
     "Update Homebridge plugins from NPM on next start": "Оновити плагіни Homebridge з NPM під час наступного запуску",
     "Value polling interval (sec)": "Інтервал опитування значень (с)",

@@ -65,7 +65,7 @@
         "it": "rendere compatibile con più plugin",
         "es": "hacer compatible con más plugins",
         "pl": "umożliwiają bardziej kompatybilne z wtyczkami",
-        "uk": "Покращено сумісність з іншими плагінами",
+        "uk": "Покращено сумісність із більшою кількістю плагінів",
         "zh-cn": "使之与更多的卢比"
       },
       "5.2.1": {
@@ -78,7 +78,7 @@
         "it": "rendere compatibile con più plugin",
         "es": "hacer compatible con más plugins",
         "pl": "umożliwiają bardziej kompatybilne z wtyczkami",
-        "uk": "Покращено сумісність з іншими плагінами",
+        "uk": "Покращено сумісність із більшою кількістю плагінів",
         "zh-cn": "使之与更多的卢比"
       },
       "5.1.0": {
@@ -157,6 +157,7 @@
         "it": "Homebridge",
         "es": "Homebridge",
         "pl": "Homebridge",
+        "uk": "Homebridge",
         "zh-cn": "Homebridge"
       },
       "link": ""
