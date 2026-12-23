@@ -18,7 +18,7 @@
         "@rjsf/mui": "^6.11.0",
         "@rjsf/utils": "^6.11.0",
         "@rjsf/validator-ajv8": "^6.11.0",
-        "@types/react": "^19.3.0",
+        "@types/react": "^19.3.4",
         "@types/react-dom": "^19.3.0",
         "@vitejs/plugin-react": "^6.1.2",
         "ace-builds": "^1.44.0",
