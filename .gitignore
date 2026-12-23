@@ -10,8 +10,13 @@ maps/
 
 # ioBroker dev-server
 .dev-server/
-/src/build
-/src/package-lock.json
+/src-admin/build
 
 #ignore .commitinfo created by ioBroker release script
 .commitinfo
+
+# Build output (io-package.json: common.nogit = true)
+/build
+/admin/assets
+/admin/tab_m.html
+*.tsbuildinfo

@@ -126,14 +126,15 @@
     "platform": "Javascript/Node.js",
     "icon": "ham.png",
     "enabled": false,
+    "nogit": true,
     "extIcon": "https://raw.githubusercontent.com/ioBroker/ioBroker.ham/master/admin/ham.png",
     "readme": "https://github.com/ioBroker/ioBroker.ham/blob/master/README.md",
     "loglevel": "info",
     "mode": "daemon",
+    "stopTimeout": 5000,
     "type": "iot-systems",
     "connectionType": "local",
     "dataSource": "push",
-    "materializeTab": true,
     "adminTab": {
       "singleton": true,
       "name": {
@@ -153,6 +154,11 @@
     "dependencies": [
       {
         "js-controller": ">=6.0.11"
+      }
+    ],
+    "globalDependencies": [
+      {
+        "admin": ">=7.0.0"
       }
     ],
     "tier": 2,
@@ -194,13 +200,53 @@
           "agree",
           "cancel"
         ]
+      },
+      {
+        "condition": {
+          "operand": "and",
+          "rules": [
+            "oldVersion<6.0.0",
+            "newVersion>=6.0.0"
+          ]
+        },
+        "title": {
+          "en": "Upgrade to Homebridge 2",
+          "de": "Upgrade auf Homebridge 2",
+          "ru": "Обновление до Homebridge 2",
+          "pt": "Atualização para Homebridge 2",
+          "nl": "Upgrade naar Homebridge 2",
+          "fr": "Mise à niveau vers Homebridge 2",
+          "it": "Aggiornamento a Homebridge 2",
+          "es": "Actualización a Homebridge 2",
+          "pl": "Aktualizacja do Homebridge 2",
+          "zh-cn": "升级到 Homebridge 2"
+        },
+        "text": {
+          "en": "This version uses Homebridge 2 in wrapper and local mode. All Homebridge plugins must support Homebridge 2. Please check this for each of your plugins before the update. Plugins that are no longer maintained may stop working. After the update, please also update your plugins, in the Homebridge tab or with the option \"Update Homebridge plugins from NPM on next start\". Global mode keeps using your own Homebridge installation: Homebridge 1 still works, Homebridge 2 is now supported too.",
+          "de": "Diese Version verwendet im Wrapper- und im lokalen Modus Homebridge 2. Alle Homebridge-Plugins müssen Homebridge 2 unterstützen. Bitte vor dem Update für jedes verwendete Plugin prüfen. Plugins, die nicht mehr gepflegt werden, funktionieren möglicherweise nicht mehr. Nach dem Update bitte auch die Plugins aktualisieren, im Homebridge-Tab oder mit der Option \"Beim nächsten Start die Homebridge Plugins von NPM aktualisieren\". Der globale Modus verwendet weiterhin die eigene Homebridge-Installation: Homebridge 1 funktioniert weiterhin, Homebridge 2 wird jetzt auch unterstützt.",
+          "ru": "Эта версия использует Homebridge 2 в режиме обёртки (wrapper) и в локальном режиме. Все плагины Homebridge должны поддерживать Homebridge 2. Пожалуйста, проверьте это для каждого плагина перед обновлением. Плагины, которые больше не поддерживаются разработчиками, могут перестать работать. После обновления адаптера обновите также плагины: на вкладке Homebridge или с помощью опции \"Обновление плагинов Homebridge от NPM при следующем запуске\". Глобальный режим по-прежнему использует вашу собственную установку Homebridge: Homebridge 1 продолжает работать, теперь поддерживается и Homebridge 2.",
+          "pt": "Esta versão usa o Homebridge 2 nos modos wrapper e local. Todos os plugins do Homebridge precisam ser compatíveis com o Homebridge 2. Verifique isso para cada um dos seus plugins antes da atualização. Plugins que não são mais mantidos podem deixar de funcionar. Depois da atualização, atualize também os plugins, na aba Homebridge ou com a opção \"Atualize os plug-ins do Homebridge pelo NPM na próxima inicialização\". O modo global continua usando a sua própria instalação do Homebridge: o Homebridge 1 ainda funciona e o Homebridge 2 agora também é suportado.",
+          "nl": "Deze versie gebruikt Homebridge 2 in de wrapper-modus en de lokale modus. Alle Homebridge-plugins moeten Homebridge 2 ondersteunen. Controleer dit vóór de update voor elke plugin. Plugins die niet meer worden onderhouden, werken mogelijk niet meer. Werk na de update ook de plugins bij, in het tabblad Homebridge of met de optie \"Update Homebridge-plugins van NPM\". De globale modus blijft je eigen Homebridge-installatie gebruiken: Homebridge 1 werkt nog steeds, Homebridge 2 wordt nu ook ondersteund.",
+          "fr": "Cette version utilise Homebridge 2 en mode wrapper et en mode local. Tous les plugins Homebridge doivent être compatibles avec Homebridge 2. Veuillez le vérifier pour chacun de vos plugins avant la mise à jour. Les plugins qui ne sont plus maintenus peuvent cesser de fonctionner. Après la mise à jour, mettez également à jour les plugins, dans l'onglet Homebridge ou avec l'option \"Mettre à jour les plugins Homebridge à partir de NPM\". Le mode global continue d'utiliser votre propre installation de Homebridge : Homebridge 1 fonctionne toujours, Homebridge 2 est désormais aussi pris en charge.",
+          "it": "Questa versione usa Homebridge 2 in modalità wrapper e in modalità locale. Tutti i plugin Homebridge devono supportare Homebridge 2. Verificalo per ogni plugin prima dell'aggiornamento. I plugin non più mantenuti potrebbero smettere di funzionare. Dopo l'aggiornamento, aggiorna anche i plugin, nella scheda Homebridge o con l'opzione \"Aggiorna i plugin Homebridge da NPM\". La modalità globale continua a usare la tua installazione di Homebridge: Homebridge 1 funziona ancora, ora è supportato anche Homebridge 2.",
+          "es": "Esta versión utiliza Homebridge 2 en los modos wrapper y local. Todos los plugins de Homebridge deben ser compatibles con Homebridge 2. Compruébelo para cada uno de sus plugins antes de la actualización. Los plugins que ya no reciben mantenimiento pueden dejar de funcionar. Después de la actualización, actualice también los plugins, en la pestaña Homebridge o con la opción \"Actualizar los complementos de Homebridge desde NPM\". El modo global sigue utilizando su propia instalación de Homebridge: Homebridge 1 sigue funcionando y Homebridge 2 ahora también es compatible.",
+          "pl": "Ta wersja używa Homebridge 2 w trybie wrapper i w trybie lokalnym. Wszystkie wtyczki Homebridge muszą obsługiwać Homebridge 2. Przed aktualizacją sprawdź to dla każdej wtyczki. Wtyczki, które nie są już rozwijane, mogą przestać działać. Po aktualizacji zaktualizuj również wtyczki, na karcie Homebridge lub za pomocą opcji \"Zaktualizuj wtyczki Homebridge z NPM\". Tryb globalny nadal używa własnej instalacji Homebridge: Homebridge 1 nadal działa, a Homebridge 2 jest teraz również obsługiwany.",
+          "zh-cn": "此版本在 wrapper 模式和本地模式下使用 Homebridge 2。所有 Homebridge 插件都必须支持 Homebridge 2。更新前请逐一检查您使用的插件。不再维护的插件可能无法继续工作。更新后，请同时更新插件：在 Homebridge 选项卡中更新，或使用选项“从NPM更新Homebridge插件”。全局模式仍使用您自己安装的 Homebridge：Homebridge 1 仍可使用，现在也支持 Homebridge 2。"
+        },
+        "level": "warn",
+        "buttons": [
+          "agree",
+          "cancel"
+        ]
       }
     ],
     "adminUI": {
-      "config": "materialize"
+      "config": "json",
+      "tab": "materialize"
     }
   },
   "native": {
+    "homebridgeMode": "",
     "useGlobalHomebridge": false,
     "useLocalHomebridge": false,
     "globalHomebridgeBasePath": "/usr/local/lib/node_modules/homebridge/",
@@ -210,11 +256,7 @@
     "insecureAccess": false,
     "debugModeEnabled": false,
     "characteristicPollingInterval": 0,
-    "wrapperConfig": {
-      "description": "Add configuration for your accessories or platforms according to the docs of the plugins.",
-      "accessories": [],
-      "platforms": []
-    },
+    "wrapperConfig": "{\n  \"description\": \"Add configuration for your accessories or platforms according to the docs of the plugins.\",\n  \"accessories\": [],\n  \"platforms\": []\n}",
     "updateLibraries": false,
     "virtualCommandLine": ""
   },
