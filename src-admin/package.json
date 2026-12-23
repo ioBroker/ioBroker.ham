@@ -11,7 +11,7 @@
     "dependencies": {
         "@emotion/react": "^11.14.0",
         "@emotion/styled": "^11.14.1",
-        "@iobroker/gui-components": "^10.3.10",
+        "@iobroker/gui-components": "^10.5.1",
         "@mui/icons-material": "^9.5.0",
         "@mui/material": "^9.5.0",
         "@rjsf/core": "^6.11.0",
