@@ -101,7 +101,7 @@ Global Homebridge Config Directory Path:
 
 
 ### **WORK IN PROGRESS**
-- (@Apollon77) BREAKING: Node.js 22 (>= 22.20), 24 or 26 is required, also js-controller >= 6.0.11 and Admin >= 7.0.0
+- (@Apollon77) BREAKING: Node.js 22 (>= 22.20), 24 or 26 is required, also js-controller >= 6.0.11 and Admin >= 7.6.17
 - (@bluefox/@Apollon77) BREAKING: Homebridge 2.6.0 (HAP-NodeJS 2.4.0) in wrapper and local mode. Plugins must be compatible with Homebridge 2 - check your plugins for updates! Plugins that are not maintained anymore (e.g. homebridge-sun-position) may stop working.
 - (@bluefox) Global mode supports Homebridge 2 installations (Homebridge 1 still works)
 - (@bluefox) Fixed: a local Homebridge in another version is updated to the Homebridge version the adapter requires
