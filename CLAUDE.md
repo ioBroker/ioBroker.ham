@@ -78,7 +78,11 @@ Selected in `onReady()` by `useGlobalHomebridge` (wins) / `useLocalHomebridge`, 
 
 ### wrapperConfig
 
-The JsonConfig `jsonEditor` stores `native.wrapperConfig` as **JSON string**, instances created before have an object. `src/lib/utils.ts` (`parseWrapperConfig`) and `src-admin/src/wrapperConfig.ts` accept both; the tab always saves a string.
+The JsonConfig `jsonEditor` stores `native.wrapperConfig` as **JSON string**, instances created before have an object. `src/lib/utils.ts` (`parseWrapperConfig`) and `src-admin/src/wrapperConfig.ts` accept both; the tab always saves a string. Saved changes of plugins keep the type.
+
+### Base for other adapters
+
+`ham-seasons`, `ham-wemo` and adapters made from `ham-template` depend on this package and start it with `require('iobroker.ham')(name)` or `({ name, exitAfter })`. They have their own `native` with only a part of the attributes, so every attribute can be missing, and `wrapperConfig` is an object that their settings dialogs read. `exitAfter` (ms) stops adapters with the mode `schedule`.
 
 ### Admin tab (`src-admin/`)
 

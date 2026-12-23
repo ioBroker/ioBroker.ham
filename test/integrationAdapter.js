@@ -422,7 +422,7 @@ tests.integration(path.join(__dirname, '..'), {
                 await harness.startAdapterAndWait();
                 await delay(5000);
                 const obj = await harness.objects.getObjectAsync('system.adapter.ham.0');
-                assert.deepStrictEqual(JSON.parse(obj.native.wrapperConfig), changed);
+                assert.deepStrictEqual(obj.native.wrapperConfig, changed);
             });
         });
 
