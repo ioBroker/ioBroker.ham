@@ -58,17 +58,20 @@ describe('Log messages of the plugins (with the Logger of Homebridge)', () => {
         assert.deepStrictEqual(consoleMessages, []);
     });
 
-    it('passes only errors of Homebridge itself', () => {
+    it('passes errors of Homebridge itself, and its warnings with level debug', () => {
         redirectPluginLog(Logger, (level, message) => messages.push([level, message]));
         capture(() => {
             Logger.internal.info('Loaded plugin');
             Logger.internal.warn('Old version');
             Logger.internal.error('Cannot load plugin');
         });
-        assert.deepStrictEqual(messages, [['error', '[Homebridge] Cannot load plugin']]);
-        assert.strictEqual(consoleMessages.length, 2);
+        assert.deepStrictEqual(messages, [
+            ['debug', '[Homebridge] Old version'],
+            ['error', '[Homebridge] Cannot load plugin'],
+        ]);
+        assert.strictEqual(consoleMessages.length, 1);
+        assert.strictEqual(consoleMessages[0][0], 'log');
         assert.match(consoleMessages[0][1], /Loaded plugin/);
-        assert.match(consoleMessages[1][1], /Old version/);
     });
 
     it('leaves debug messages on the console', () => {

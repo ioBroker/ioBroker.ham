@@ -8,14 +8,14 @@ export interface HomebridgeLoggerClass {
     setDebugEnabled?(enabled?: boolean): void;
 }
 
-export type PluginLogLevel = 'info' | 'warn' | 'error';
+export type PluginLogLevel = 'debug' | 'info' | 'warn' | 'error';
 
 function getLogLevel(level: string, hasPrefix: boolean): PluginLogLevel | null {
     switch (level) {
         case 'error':
             return 'error';
         case 'warn':
-            return hasPrefix ? 'warn' : null;
+            return hasPrefix ? 'warn' : 'debug';
         case 'info':
         case 'success':
             return hasPrefix ? 'info' : null;
@@ -26,9 +26,11 @@ function getLogLevel(level: string, hasPrefix: boolean): PluginLogLevel | null {
 
 /**
  * Passes the messages of the plugins to `log`, except debug messages. They can contain something the user must do, e.g.
- * enter a code for the login. Of the messages without a prefix (from Homebridge itself) only errors are passed, e.g. that
- * a plugin cannot be loaded: in wrapper mode Homebridge writes warnings at every start that do not matter there. Homebridge
- * writes all other messages to the console as before.
+ * enter a code for the login. Of the messages without a prefix (from Homebridge itself) only errors, e.g. that a plugin
+ * cannot be loaded, and warnings are passed. The warnings get the level debug, because in wrapper mode Homebridge writes
+ * some at every start that do not matter there. They must not stay on the console: Homebridge writes them to stderr, and
+ * js-controller can log recent output of stderr as error when the instance ends. Homebridge writes all other messages to
+ * the console as before.
  *
  * Must be called before other modules of Homebridge are loaded, because the method is copied into every new logger with a
  * prefix and some are created when the modules are loaded.
