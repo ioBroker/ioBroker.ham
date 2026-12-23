@@ -37,14 +37,14 @@ import {
 import { DialogConfirm, I18n, type AdminConnection, type ThemeType } from '@iobroker/gui-components';
 
 import ConfigDialog, { type ConfigDialogResult } from './ConfigDialog';
-import { TabCache } from '../TabCache';
+import { removePlugin, savePlugin, updateLibrary, type NativeChange } from '../changes';
+import { loadPluginSchema } from '../pluginConfig';
 import type { HamNative, PluginRow } from '../types';
 import {
     UNKNOWN_VERSION,
     buildRows,
     cleanModuleName,
     filterKeywords,
-    findInstalled,
     getInstalledPackages,
     getInstalledVersions,
     isUpdateOrInstallPossible,
@@ -61,7 +61,7 @@ interface PluginsTableProps {
     adapterConfig: HamNative;
     socket: AdminConnection;
     instanceId: string;
-    onChange: (changes: Partial<HamNative>) => void;
+    onChange: (change: NativeChange) => void;
     showToast: (toast: string) => void;
     themeType: ThemeType;
 }
@@ -164,55 +164,29 @@ export default function PluginsTable({
     const onUpdateOrInstallClicked = (row: PluginRow): void => {
         const packageRef = `${row.package.name}@${row.package.version}`;
         if (row.installed) {
-            const newInstalled = [...installed];
-            const index = findInstalled(newInstalled, row.package.name);
-            if (index !== -1) {
-                newInstalled[index] = packageRef;
-                showToast(I18n.t('%s will be updated to %s', row.package.name, row.package.version));
-                onChange({ libraries: newInstalled.join(' ') });
-            }
+            showToast(I18n.t('%s will be updated to %s', row.package.name, row.package.version));
+            onChange(updateLibrary(packageRef));
         } else {
             setOpenConfig({ moduleName: packageRef, readme: row.package.links.homepage, isNew: true });
         }
     };
 
-    const onDeleteConfirmed = (ok: boolean): void => {
+    const onDeleteConfirmed = async (ok: boolean): Promise<void> => {
         const moduleName = confirmDelete;
         setConfirmDelete(null);
         if (!ok || !moduleName) {
             return;
         }
-
-        const newInstalled = [...installed];
-        const index = findInstalled(newInstalled, moduleName);
-        if (index === -1) {
-            return;
-        }
         showToast(I18n.t('%s will be removed', moduleName));
-        const [removed] = newInstalled.splice(index, 1);
-        const change: Partial<HamNative> = { libraries: newInstalled.join(' ') };
-        const tabCache = new TabCache(adapterConfig.tabCache);
-        if (tabCache.removeConfig(removed, adapterConfig.wrapperConfig)) {
-            change.wrapperConfig = adapterConfig.wrapperConfig;
-        } else {
-            console.error(`No configuration of ${removed} found in wrapperConfig`);
-        }
-        change.tabCache = tabCache.data;
-        onChange(change);
+        onChange(removePlugin(moduleName, await loadPluginSchema(moduleName)));
     };
 
-    const onDialogClose = ({ save, wrapperConfig, cache }: ConfigDialogResult): void => {
-        if (save && openConfig) {
+    const onDialogClose = (result?: ConfigDialogResult): void => {
+        if (result && openConfig) {
             if (openConfig.isNew) {
                 showToast(I18n.t('%s will be installed', openConfig.moduleName));
-                onChange({
-                    wrapperConfig,
-                    libraries: [...installed, openConfig.moduleName].join(' '),
-                    tabCache: cache,
-                });
-            } else {
-                onChange({ wrapperConfig, tabCache: cache });
             }
+            onChange(savePlugin(openConfig.moduleName, result.section, result.oldSection));
         }
         setOpenConfig(null);
     };

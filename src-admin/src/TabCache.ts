@@ -25,49 +25,30 @@ export class TabCache {
         this.data[TabCache.getKey(moduleName)] = { pluginAlias: alias, pluginType: type };
     }
 
-    private locateConfig(
-        moduleName: string,
-        wrapperConfig: WrapperConfig,
-    ): { configList: PluginConfig[]; configIndex: number } | undefined {
+    /** All sections of the module. Accessory plugins can have several with the same alias. */
+    public findConfigs(moduleName: string, wrapperConfig: WrapperConfig): PluginConfig[] {
         const entry = this.data[TabCache.getKey(moduleName)];
-        if (!entry) {
-            return undefined;
-        }
-        const configList = TabCache.getList(wrapperConfig, entry.pluginType);
-        const configIndex = configList.findIndex(c => c[entry.pluginType] === entry.pluginAlias);
-        return configIndex < 0 ? undefined : { configList, configIndex };
-    }
-
-    /** The section of the module, undefined if the module is unknown or the section does not exist (anymore) */
-    public findConfig(moduleName: string, wrapperConfig: WrapperConfig): PluginConfig | undefined {
-        const location = this.locateConfig(moduleName, wrapperConfig);
-        return location?.configList[location.configIndex];
+        return entry
+            ? TabCache.getList(wrapperConfig, entry.pluginType).filter(c => c[entry.pluginType] === entry.pluginAlias)
+            : [];
     }
 
     /**
-     * Like findConfig(), but also finds a section that was not created with this tab by the alias of the plugin schema,
-     * with or without the module name as prefix (`homebridge-x.Alias`), and remembers it. Sections of other modules are
-     * not considered.
+     * Like findConfigs(), but also finds sections that were not created with this tab by the alias of the plugin schema,
+     * with or without the module name as prefix (`homebridge-x.Alias`). Sections of other modules are not considered.
      */
-    public resolveConfig(
+    public resolveConfigs(
         moduleName: string,
         wrapperConfig: WrapperConfig,
         schema: PluginConfigSchema | null,
-    ): PluginConfig | undefined {
-        const knownConfig = this.findConfig(moduleName, wrapperConfig);
-        if (knownConfig || !schema) {
-            return knownConfig;
+    ): PluginConfig[] {
+        const configs = this.findConfigs(moduleName, wrapperConfig);
+        if (schema) {
+            const { pluginType: type, pluginAlias } = schema;
+            const aliases = [`${TabCache.getKey(moduleName)}.${pluginAlias}`, pluginAlias];
+            configs.push(...this.findUnassigned(type, wrapperConfig).filter(c => aliases.includes(c[type] ?? '')));
         }
-        const { pluginType: type, pluginAlias } = schema;
-        const unassigned = this.findUnassigned(type, wrapperConfig);
-        for (const alias of [`${TabCache.getKey(moduleName)}.${pluginAlias}`, pluginAlias]) {
-            const config = unassigned.find(c => c[type] === alias);
-            if (config) {
-                this.set(moduleName, alias, type);
-                return config;
-            }
-        }
-        return undefined;
+        return configs;
     }
 
     /** The alias for a new section: with the module name as prefix if another module already uses the alias */
@@ -79,42 +60,61 @@ export class TabCache {
         return isUsed ? `${key}.${pluginAlias}` : pluginAlias;
     }
 
-    /** Adds a section for the module, also if there is already one with the same alias */
-    public addConfig(moduleName: string, wrapperConfig: WrapperConfig, config: PluginConfig): void {
+    /**
+     * Saves a section of the module. Type and alias may differ from the old section.
+     *
+     * @param moduleName module with or without version
+     * @param wrapperConfig is changed
+     * @param config the new content
+     * @param oldSection the content of the section to replace, a new one is added without it
+     * @throws {Error} if the section to replace does not exist anymore
+     */
+    public saveConfig(
+        moduleName: string,
+        wrapperConfig: WrapperConfig,
+        config: PluginConfig,
+        oldSection?: PluginConfig,
+    ): void {
         const { type, alias } = TabCache.getTypeAndAlias(config);
-        TabCache.getList(wrapperConfig, type).push(config);
+        const list = TabCache.getList(wrapperConfig, type);
+        if (oldSection) {
+            const oldList = TabCache.getList(wrapperConfig, TabCache.getTypeAndAlias(oldSection).type);
+            const content = JSON.stringify(oldSection);
+            const index = oldList.findIndex(c => JSON.stringify(c) === content);
+            if (index === -1) {
+                throw new Error('The configuration was changed meanwhile');
+            }
+            if (oldList === list) {
+                list[index] = config;
+            } else {
+                oldList.splice(index, 1);
+                list.push(config);
+            }
+        } else {
+            list.push(config);
+        }
         this.set(moduleName, alias, type);
     }
 
-    /** Replaces the section of the module or adds it if there is none. Type and alias may differ from the old section. */
-    public updateConfig(moduleName: string, wrapperConfig: WrapperConfig, config: PluginConfig): void {
-        const { type, alias } = TabCache.getTypeAndAlias(config);
-        const location = this.locateConfig(moduleName, wrapperConfig);
-        if (location && location.configList === TabCache.getList(wrapperConfig, type)) {
-            location.configList[location.configIndex] = config;
-            this.set(moduleName, alias, type);
-            return;
-        }
-        location?.configList.splice(location.configIndex, 1);
-        this.addConfig(moduleName, wrapperConfig, config);
-    }
-
     /**
-     * Removes the section and the entry of the module.
-     *
-     * @returns false if the module has no section
+     * Removes the entry and all sections of the module (see resolveConfigs()), except if another module uses the same
+     * alias.
      */
-    public removeConfig(moduleName: string, wrapperConfig: WrapperConfig): boolean {
-        const location = this.locateConfig(moduleName, wrapperConfig);
-        location?.configList.splice(location.configIndex, 1);
+    public removeConfigs(moduleName: string, wrapperConfig: WrapperConfig, schema: PluginConfigSchema | null): void {
+        const sections = this.resolveConfigs(moduleName, wrapperConfig, schema);
         delete this.data[TabCache.getKey(moduleName)];
-        return !!location;
+        for (const type of ['platform', 'accessory'] as const) {
+            const unassigned = this.findUnassigned(type, wrapperConfig);
+            wrapperConfig[TabCache.getKind(type)] = TabCache.getList(wrapperConfig, type).filter(
+                c => !sections.includes(c) || !unassigned.includes(c),
+            );
+        }
     }
 
     /** All config sections of the given type that no known module claims */
     public findUnassigned(type: PluginType, wrapperConfig: WrapperConfig): PluginConfig[] {
         return TabCache.getList(wrapperConfig, type).filter(
-            c => !Object.values(this.data).some(e => e.pluginType === type && e.pluginAlias === c[type]),
+            c => c[type] && !Object.values(this.data).some(e => e.pluginType === type && e.pluginAlias === c[type]),
         );
     }
 

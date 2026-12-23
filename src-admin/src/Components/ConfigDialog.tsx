@@ -43,13 +43,13 @@ import 'ace-builds/src-noconflict/ext-language_tools';
 import { I18n, type ThemeType } from '@iobroker/gui-components';
 
 import { TabCache } from '../TabCache';
-import { parsePluginConfig, parsePluginSchema, withPluginAlias } from '../pluginConfig';
-import type { PluginConfig, PluginConfigSchema, PluginType, TabCacheData, WrapperConfig } from '../types';
+import { loadPluginSchema, parsePluginConfig, withPluginAlias } from '../pluginConfig';
+import type { PluginConfig, PluginConfigSchema, TabCacheData, WrapperConfig } from '../types';
 
 export interface ConfigDialogResult {
-    save: boolean;
-    wrapperConfig: WrapperConfig;
-    cache: TabCacheData;
+    section: PluginConfig;
+    /** The replaced section, undefined for a new one */
+    oldSection?: PluginConfig;
 }
 
 interface ConfigDialogProps {
@@ -58,20 +58,16 @@ interface ConfigDialogProps {
     readme?: string;
     wrapperConfig: WrapperConfig;
     cache: TabCacheData;
-    onClose: (result: ConfigDialogResult) => void;
+    /** Called without result if the dialog was canceled */
+    onClose: (result?: ConfigDialogResult) => void;
     themeType: ThemeType;
 }
 
-interface ConfigChoice {
-    platforms: PluginConfig[];
-    accessories: PluginConfig[];
+/** Text of a section in the selection */
+function getSectionLabel(section: PluginConfig): string {
+    const { type, alias } = TabCache.getTypeAndAlias(section);
+    return `${type}: ${alias}${typeof section.name === 'string' ? ` (${section.name})` : ''}`;
 }
-
-/** ms to wait for config.schema.json */
-const SCHEMA_TIMEOUT = 10000;
-
-// list of all modules whose schema could not be fetched, so we don't fetch again from the remote server (only kept in memory)
-const skipFetchModules = new Set<string>();
 
 const markdownComponents: Components = {
     a: ({ node: _node, ...props }) => (
@@ -106,10 +102,10 @@ export default function ConfigDialog({
     const [text, setText] = useState('');
     const [inputError, setInputError] = useState<string | undefined>(undefined);
 
-    const [configChoice, setConfigChoice] = useState<ConfigChoice | null>(null);
-    const [selectedType, setSelectedType] = useState<PluginType | ''>('');
-    const [selectedName, setSelectedName] = useState('');
-    const [preview, setPreview] = useState<PluginConfig | PluginConfig[] | ConfigChoice | undefined>(undefined);
+    /** The section that is edited, undefined for a new one */
+    const [section, setSection] = useState<PluginConfig | undefined>(undefined);
+    const [choice, setChoice] = useState<PluginConfig[] | null>(null);
+    const [selectedIndex, setSelectedIndex] = useState<number | ''>('');
 
     const dialogContentRef = useRef<HTMLDivElement>(null);
     const formRef = useRef<CoreForm>(null);
@@ -126,13 +122,13 @@ export default function ConfigDialog({
         setInputError(error);
     };
 
-    const withSchemaAlias = (section: PluginConfig = {}): PluginConfig =>
+    const withSchemaAlias = (pluginConfig: PluginConfig = {}): PluginConfig =>
         configSchema
-            ? withPluginAlias(section, {
+            ? withPluginAlias(pluginConfig, {
                   ...configSchema,
                   pluginAlias: tabCache.getNewAlias(moduleName, configSchema),
               })
-            : section;
+            : pluginConfig;
 
     /** Opens the dialog in JSON mode */
     const openAsText = (textConfig: unknown): void => {
@@ -145,55 +141,42 @@ export default function ConfigDialog({
         handleJsonChange(JSON.stringify(textConfig, null, 4));
     };
 
-    /** Opens a section in the form, without schema in JSON mode */
-    const openSection = (section: PluginConfig, schema: PluginConfigSchema | null): void => {
+    /** Opens a section (undefined: a new one) in the form, without schema in JSON mode */
+    const openSection = (newSection: PluginConfig | undefined, schema: PluginConfigSchema | null): void => {
+        setChoice(null);
+        setSection(newSection);
         if (!schema) {
-            openAsText(section);
+            openAsText(newSection || {});
             return;
         }
         setShowForm(true);
         setTitle(schema.pluginAlias);
-        setConfig(section);
+        setConfig(newSection || {});
         setOpen(true);
         setLoading(false);
     };
 
     useEffect(() => {
-        const loadSchema = async (): Promise<PluginConfigSchema | null> => {
-            if (skipFetchModules.has(moduleName)) {
-                return null;
-            }
-            try {
-                const response = await fetch(
-                    `https://cdn.jsdelivr.net/npm/${encodeURI(moduleName)}/config.schema.json`,
-                    { signal: AbortSignal.timeout(SCHEMA_TIMEOUT) },
-                );
-                return parsePluginSchema(await response.json());
-            } catch (err) {
-                console.error(err);
-                skipFetchModules.add(moduleName);
-                return null;
-            }
-        };
         const load = async (): Promise<void> => {
-            const schema = await loadSchema();
+            const schema = await loadPluginSchema(moduleName);
             setConfigSchema(schema);
-            const section = isNew ? {} : tabCache.resolveConfig(moduleName, wrapperConfig, schema);
-            if (section) {
-                openSection(section, schema);
+            const ownSections = tabCache.resolveConfigs(moduleName, wrapperConfig, schema);
+            if (!isNew && ownSections.length === 1) {
+                openSection(ownSections[0], schema);
                 return;
             }
-            const choice: ConfigChoice = {
-                platforms: tabCache.findUnassigned('platform', wrapperConfig),
-                accessories: tabCache.findUnassigned('accessory', wrapperConfig),
-            };
-            if (!choice.platforms.length && !choice.accessories.length) {
-                openSection({}, schema);
+            const sections =
+                isNew || ownSections.length
+                    ? ownSections
+                    : [
+                          ...tabCache.findUnassigned('platform', wrapperConfig),
+                          ...tabCache.findUnassigned('accessory', wrapperConfig),
+                      ];
+            if (!sections.length) {
+                openSection(undefined, schema);
                 return;
             }
-            // we don't know which config matches this plugin, let's ask the user
-            setConfigChoice(choice);
-            setPreview(choice);
+            setChoice(sections);
             setLoading(false);
         };
         void load();
@@ -216,38 +199,6 @@ export default function ConfigDialog({
         // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [showForm, configSchema]);
 
-    const handleTypeChange = (type: PluginType): void => {
-        if (!configChoice) {
-            return;
-        }
-        const items = configChoice[TabCache.getKind(type)];
-        setSelectedType(type);
-        setSelectedName('');
-        setPreview(items);
-    };
-
-    const handleNameChange = (name: string): void => {
-        if (!configChoice || !selectedType) {
-            return;
-        }
-        setSelectedName(name);
-        setPreview(configChoice[TabCache.getKind(selectedType)].find(c => c[selectedType] === name));
-    };
-
-    const handleSelect = (): void => {
-        if (!selectedType) {
-            return;
-        }
-        tabCache.set(moduleName, selectedName, selectedType);
-        setConfigChoice(null);
-        openSection(tabCache.findConfig(moduleName, wrapperConfig) || {}, configSchema);
-    };
-
-    const handleCreateSection = (): void => {
-        setConfigChoice(null);
-        openSection({}, configSchema);
-    };
-
     const handleDisplayMode = (value: string | null): void => {
         if (value === 'form') {
             // config already contains the new value
@@ -260,8 +211,8 @@ export default function ConfigDialog({
 
     const handleClose = (): void => {
         setOpen(false);
-        setConfigChoice(null);
-        onClose({ save: false, wrapperConfig, cache });
+        setChoice(null);
+        onClose();
     };
 
     const handleSave = (requireValidation: boolean): void => {
@@ -273,14 +224,7 @@ export default function ConfigDialog({
 
         setOpen(false);
 
-        const newConfig = showForm ? withSchemaAlias(config) : parsePluginConfig(text);
-        if (isNew) {
-            tabCache.addConfig(moduleName, wrapperConfig, newConfig);
-        } else {
-            tabCache.updateConfig(moduleName, wrapperConfig, newConfig);
-        }
-
-        onClose({ save: true, wrapperConfig, cache: tabCache.data });
+        onClose({ section: showForm ? withSchemaAlias(config) : parsePluginConfig(text), oldSection: section });
     };
 
     return (
@@ -295,7 +239,7 @@ export default function ConfigDialog({
             <Dialog
                 maxWidth="md"
                 fullWidth
-                open={!!configChoice}
+                open={!!choice}
             >
                 <DialogTitle>{I18n.t('Select config for %s', moduleName)}</DialogTitle>
                 <DialogContent>
@@ -304,33 +248,7 @@ export default function ConfigDialog({
                         container
                         spacing={2}
                     >
-                        <Grid size={6}>
-                            <FormControl
-                                fullWidth
-                                variant="standard"
-                            >
-                                <InputLabel>{I18n.t('Type')}</InputLabel>
-                                <Select
-                                    variant="standard"
-                                    value={selectedType}
-                                    onChange={e => handleTypeChange(e.target.value)}
-                                >
-                                    <MenuItem
-                                        value="platform"
-                                        disabled={!configChoice?.platforms.length}
-                                    >
-                                        platform
-                                    </MenuItem>
-                                    <MenuItem
-                                        value="accessory"
-                                        disabled={!configChoice?.accessories.length}
-                                    >
-                                        accessory
-                                    </MenuItem>
-                                </Select>
-                            </FormControl>
-                        </Grid>
-                        <Grid size={6}>
+                        <Grid size={12}>
                             <FormControl
                                 fullWidth
                                 variant="standard"
@@ -338,21 +256,15 @@ export default function ConfigDialog({
                                 <InputLabel>{I18n.t('Name')}</InputLabel>
                                 <Select
                                     variant="standard"
-                                    value={selectedName}
-                                    onChange={e => handleNameChange(e.target.value)}
-                                    disabled={!selectedType}
+                                    value={selectedIndex}
+                                    onChange={e => setSelectedIndex(e.target.value)}
                                 >
-                                    {(configChoice && selectedType
-                                        ? configChoice[TabCache.getKind(selectedType)]
-                                              .map(c => c[selectedType])
-                                              .filter((n): n is string => !!n)
-                                        : []
-                                    ).map(name => (
+                                    {choice?.map((c, i) => (
                                         <MenuItem
-                                            key={name}
-                                            value={name}
+                                            key={i}
+                                            value={i}
                                         >
-                                            {name}
+                                            {getSectionLabel(c)}
                                         </MenuItem>
                                     ))}
                                 </Select>
@@ -367,7 +279,10 @@ export default function ConfigDialog({
                                 width="100%"
                                 height="250px"
                                 readOnly
-                                value={preview ? JSON.stringify(preview, null, 4) : ''}
+                                value={
+                                    JSON.stringify(selectedIndex === '' ? choice : choice?.[selectedIndex], null, 4) ??
+                                    ''
+                                }
                                 editorProps={{ $blockScrolling: true }}
                             />
                         </Grid>
@@ -377,8 +292,8 @@ export default function ConfigDialog({
                     <Button
                         variant="contained"
                         color="primary"
-                        onClick={handleSelect}
-                        disabled={!selectedType || !selectedName}
+                        onClick={() => selectedIndex !== '' && openSection(choice?.[selectedIndex], configSchema)}
+                        disabled={selectedIndex === ''}
                         startIcon={<CheckIcon />}
                     >
                         {I18n.t('Select')}
@@ -386,7 +301,7 @@ export default function ConfigDialog({
                     <Button
                         variant="contained"
                         color="grey"
-                        onClick={handleCreateSection}
+                        onClick={() => openSection(undefined, configSchema)}
                         startIcon={<AddIcon />}
                     >
                         {I18n.t('New configuration')}

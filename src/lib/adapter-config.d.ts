@@ -28,10 +28,10 @@ declare global {
             /**
              * Wrapper configuration / config.json of the local Homebridge.
              * The JsonConfig editor stores it as JSON string, instances created before have an object.
-             * The React tab keeps the format it finds. Read it with parseWrapperConfig().
+             * Read it with parseWrapperConfig().
              */
             wrapperConfig: WrapperConfig | string;
-            /** Reinstall all plugins on next start; reset by the adapter afterwards if `libraries` is not empty */
+            /** Reinstall all plugins on next start; reset by the adapter afterwards */
             updateLibraries: boolean;
             /** Additional Homebridge command line parameters (e.g. -D) */
             virtualCommandLine: string;

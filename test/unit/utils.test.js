@@ -1,6 +1,7 @@
 'use strict';
 
 const assert = require('node:assert');
+const path = require('node:path');
 const { requireBuild } = require('./helpers');
 
 const {
@@ -9,7 +10,10 @@ const {
     parseWrapperConfig,
     splitLibraries,
     getLibraryDir,
-    isHomebridgeInstallNeeded,
+    getPinnedVersion,
+    readTextFile,
+    readDependencies,
+    isInstallNeeded,
     isEmptyValue,
     completeStateCommon,
 } = requireBuild('lib/utils.js');
@@ -114,23 +118,54 @@ describe('utils', () => {
         });
     });
 
-    describe('isHomebridgeInstallNeeded', () => {
+    describe('getPinnedVersion', () => {
+        it('returns only exact versions', () => {
+            assert.strictEqual(getPinnedVersion('homebridge-a@1.2.3'), '1.2.3');
+            assert.strictEqual(getPinnedVersion('@scope/a@2.0.0-beta.1'), '2.0.0-beta.1');
+            for (const lib of ['homebridge-a', '@scope/a', 'a@latest', 'a@^1.0.0', 'a@1', 'a@1.x', 'a@1.2.3||2.0.0']) {
+                assert.strictEqual(getPinnedVersion(lib), undefined, lib);
+            }
+        });
+    });
+
+    describe('readTextFile', () => {
+        it('returns the content or null', () => {
+            assert.ok(readTextFile(__filename).includes('readTextFile'));
+            assert.strictEqual(readTextFile(`${__filename}.missing`), null);
+        });
+    });
+
+    describe('readDependencies', () => {
+        it('returns the dependencies or an empty object', () => {
+            assert.ok('homebridge-plugin-wrapper' in readDependencies(path.join(__dirname, '..', '..', 'package.json')));
+            assert.deepStrictEqual(readDependencies(__filename), {});
+            assert.deepStrictEqual(readDependencies(path.join(__dirname, 'missing.json')), {});
+        });
+    });
+
+    describe('isInstallNeeded', () => {
+        it('accepts every installed version if none is wanted', () => {
+            assert.strictEqual(isInstallNeeded('{"version":"1.0.0"}', undefined), false);
+            assert.strictEqual(isInstallNeeded(null, undefined), true);
+            assert.strictEqual(isInstallNeeded('broken', undefined), true);
+        });
+
         it('installs if Homebridge is missing', () => {
-            assert.strictEqual(isHomebridgeInstallNeeded(null, '1.5.0'), true);
+            assert.strictEqual(isInstallNeeded(null, '1.5.0'), true);
         });
 
         it('does not install the same version again', () => {
-            assert.strictEqual(isHomebridgeInstallNeeded('{"name":"homebridge","version":"1.5.0"}', '1.5.0'), false);
+            assert.strictEqual(isInstallNeeded('{"name":"homebridge","version":"1.5.0"}', '1.5.0'), false);
         });
 
         it('installs if another version is installed', () => {
-            assert.strictEqual(isHomebridgeInstallNeeded('{"name":"homebridge","version":"1.4.1"}', '1.5.0'), true);
-            assert.strictEqual(isHomebridgeInstallNeeded('{"name":"homebridge","version":"2.0.0"}', '1.5.0'), true);
+            assert.strictEqual(isInstallNeeded('{"name":"homebridge","version":"1.4.1"}', '1.5.0'), true);
+            assert.strictEqual(isInstallNeeded('{"name":"homebridge","version":"2.0.0"}', '1.5.0'), true);
         });
 
         it('installs if the package.json is broken', () => {
-            assert.strictEqual(isHomebridgeInstallNeeded('', '1.5.0'), true);
-            assert.strictEqual(isHomebridgeInstallNeeded('{"name":"homebridge"}', '1.5.0'), true);
+            assert.strictEqual(isInstallNeeded('', '1.5.0'), true);
+            assert.strictEqual(isInstallNeeded('{"name":"homebridge"}', '1.5.0'), true);
         });
     });
 

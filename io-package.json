@@ -218,11 +218,7 @@
     "insecureAccess": false,
     "debugModeEnabled": false,
     "characteristicPollingInterval": 0,
-    "wrapperConfig": {
-      "description": "Add configuration for your accessories or platforms according to the docs of the plugins.",
-      "accessories": [],
-      "platforms": []
-    },
+    "wrapperConfig": "{\n  \"description\": \"Add configuration for your accessories or platforms according to the docs of the plugins.\",\n  \"accessories\": [],\n  \"platforms\": []\n}",
     "updateLibraries": false,
     "virtualCommandLine": ""
   },

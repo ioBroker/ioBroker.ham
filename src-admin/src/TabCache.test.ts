@@ -30,49 +30,52 @@ describe('TabCache', () => {
     it('finds the config of a module in any version', () => {
         const config = createConfig();
         const cache = new TabCache({ 'webhooks@1.0.0': webhooks.webhooks });
-        expect(cache.findConfig('webhooks@1.1.0', config)).toBe(config.platforms?.[0]);
+        expect(cache.findConfigs('webhooks@1.1.0', config)).toEqual([config.platforms?.[0]]);
     });
 
     it('finds nothing for unknown modules and missing config sections', () => {
         const cache = new TabCache({ gone: { pluginAlias: 'Gone', pluginType: 'platform' } });
-        expect(cache.findConfig('unknown', createConfig())).toBeUndefined();
-        expect(cache.findConfig('gone', createConfig())).toBeUndefined();
+        expect(cache.findConfigs('unknown', createConfig())).toEqual([]);
+        expect(cache.findConfigs('gone', createConfig())).toEqual([]);
     });
 
-    describe('resolveConfig', () => {
+    describe('resolveConfigs', () => {
         const schema = (pluginAlias: string): PluginConfigSchema => ({
             pluginAlias,
             pluginType: 'platform',
             schema: {},
         });
 
-        it('prefers the remembered section to the alias of the schema', () => {
+        it('finds the remembered section first and the ones with the alias of the schema', () => {
             const config: WrapperConfig = { platforms: [{ platform: 'HttpWebHooks' }, { platform: 'Renamed' }] };
             const cache = new TabCache({ webhooks: { pluginAlias: 'Renamed', pluginType: 'platform' } });
-            expect(cache.resolveConfig('webhooks', config, schema('HttpWebHooks'))).toBe(config.platforms?.[1]);
+            expect(cache.resolveConfigs('webhooks', config, schema('HttpWebHooks'))).toEqual([
+                { platform: 'Renamed' },
+                { platform: 'HttpWebHooks' },
+            ]);
         });
 
-        it('finds a section by the alias of the schema and remembers its name', () => {
-            for (const platform of ['Foo', 'homebridge-foo.Foo']) {
-                const config: WrapperConfig = { platforms: [{ platform: 'Other' }, { platform }] };
-                const cache = new TabCache({});
-                expect(cache.resolveConfig('homebridge-foo@1.0.0', config, schema('Foo'))).toBe(config.platforms?.[1]);
-                expect(cache.data['homebridge-foo'].pluginAlias).toBe(platform);
-            }
+        it('finds all sections by the alias of the schema with and without the module name', () => {
+            const config: WrapperConfig = {
+                platforms: [{ platform: 'Other' }, { platform: 'Foo' }, { platform: 'homebridge-foo.Foo' }],
+            };
+            expect(new TabCache({}).resolveConfigs('homebridge-foo@1.0.0', config, schema('Foo'))).toEqual([
+                { platform: 'Foo' },
+                { platform: 'homebridge-foo.Foo' },
+            ]);
         });
 
-        it('prefers the section with the module name and ignores sections of other modules', () => {
+        it('ignores sections of other modules', () => {
             const config: WrapperConfig = { platforms: [{ platform: 'Foo' }, { platform: 'fork-b.Foo' }] };
             const cache = new TabCache({ 'fork-c': { pluginAlias: 'Foo', pluginType: 'platform' } });
-            expect(cache.resolveConfig('fork-a', config, schema('Foo'))).toBeUndefined();
-            expect(new TabCache({}).resolveConfig('fork-b', config, schema('Foo'))).toBe(config.platforms?.[1]);
+            expect(cache.resolveConfigs('fork-a', config, schema('Foo'))).toEqual([]);
+            expect(cache.resolveConfigs('fork-b', config, schema('Foo'))).toEqual([{ platform: 'fork-b.Foo' }]);
         });
 
-        it('finds nothing without schema or matching section and remembers nothing', () => {
+        it('finds nothing without schema or matching section', () => {
             const cache = new TabCache({});
-            expect(cache.resolveConfig('a', createConfig(), null)).toBeUndefined();
-            expect(cache.resolveConfig('a', createConfig(), schema('A'))).toBeUndefined();
-            expect(cache.data).toEqual({});
+            expect(cache.resolveConfigs('a', createConfig(), null)).toEqual([]);
+            expect(cache.resolveConfigs('a', createConfig(), schema('A'))).toEqual([]);
         });
     });
 
@@ -87,48 +90,71 @@ describe('TabCache', () => {
     it('adds a section', () => {
         const config = createConfig();
         const cache = new TabCache(webhooks);
-        cache.addConfig('webhooks', config, { platform: 'HttpWebHooks', second: true });
+        cache.saveConfig('webhooks', config, { platform: 'HttpWebHooks', second: true });
         expect(config.platforms).toHaveLength(3);
     });
 
-    it('replaces a section and remembers a changed alias', () => {
+    it('replaces the given section and remembers a changed alias', () => {
         const config = createConfig();
         const cache = new TabCache(webhooks);
-        cache.updateConfig('webhooks', config, { platform: 'Renamed' });
+        cache.saveConfig('webhooks', config, { platform: 'Renamed' }, config.platforms?.[0]);
         expect(config.platforms).toEqual([{ platform: 'Renamed' }, { platform: 'Other' }]);
-        expect(cache.findConfig('webhooks', config)).toEqual({ platform: 'Renamed' });
+        expect(cache.findConfigs('webhooks', config)).toEqual([{ platform: 'Renamed' }]);
+    });
+
+    it('replaces only the given one of several sections with the same alias', () => {
+        const config: WrapperConfig = {
+            accessories: [
+                { accessory: 'A', name: '1' },
+                { accessory: 'A', name: '2' },
+            ],
+        };
+        new TabCache({}).saveConfig('a', config, { accessory: 'A', name: 'new' }, config.accessories?.[1]);
+        expect(config.accessories?.map(a => a.name)).toEqual(['1', 'new']);
     });
 
     it('moves a section if its type changes', () => {
         const config = createConfig();
-        new TabCache(webhooks).updateConfig('webhooks', config, { accessory: 'New' });
+        new TabCache(webhooks).saveConfig('webhooks', config, { accessory: 'New' }, config.platforms?.[0]);
         expect(config.platforms).toEqual([{ platform: 'Other' }]);
         expect(config.accessories?.[1]).toEqual({ accessory: 'New' });
     });
 
-    it('adds the section on update if there is none', () => {
-        const config = createConfig();
-        new TabCache({}).updateConfig('a', config, { platform: 'A' });
-        expect(config.platforms?.[2]).toEqual({ platform: 'A' });
-    });
-
     it('does not touch other sections if the entry has no section anymore', () => {
-        const gone: TabCacheData = { gone: { pluginAlias: 'Gone', pluginType: 'platform' } };
         const config = createConfig();
-        expect(new TabCache(gone).removeConfig('gone', config)).toBe(false);
+        const cache = new TabCache({ gone: { pluginAlias: 'Gone', pluginType: 'platform' } });
+        cache.removeConfigs('gone', config, null);
         expect(config).toEqual(createConfig());
-        new TabCache(gone).updateConfig('gone', config, { platform: 'Gone' });
-        expect(config.platforms).toEqual([...(createConfig().platforms || []), { platform: 'Gone' }]);
     });
 
-    it('removes section and entry', () => {
+    it('removes all sections and the entry', () => {
         const config = createConfig();
+        config.platforms?.push({ platform: 'HttpWebHooks', second: true });
         const cache = new TabCache(webhooks);
-        expect(cache.removeConfig('webhooks@2.0.0', config)).toBe(true);
+        cache.removeConfigs('webhooks@2.0.0', config, null);
         expect(config.platforms).toEqual([{ platform: 'Other' }]);
+        expect(config.accessories).toEqual(createConfig().accessories);
         expect(cache.data).toEqual({});
-        expect(cache.removeConfig('webhooks', config)).toBe(false);
-        expect(config.platforms).toHaveLength(1);
+    });
+
+    it('removes all sections of an accessory plugin', () => {
+        const config = createConfig();
+        const cache = new TabCache({ sun: { pluginAlias: 'SunPosition', pluginType: 'accessory' } });
+        cache.removeConfigs('sun', config, null);
+        expect(config.accessories).toEqual([]);
+        expect(config.platforms).toEqual(createConfig().platforms);
+    });
+
+    it('keeps the sections on removal if another module uses the same alias', () => {
+        const config = createConfig();
+        const cache = new TabCache({ ...webhooks, fork: webhooks.webhooks });
+        cache.removeConfigs('fork', config, null);
+        expect(config).toEqual(createConfig());
+        expect(Object.keys(cache.data)).toEqual(['webhooks']);
+    });
+
+    it('ignores entries without type in the unassigned sections', () => {
+        expect(new TabCache({}).findUnassigned('platform', { platforms: [{ name: 'broken' }] })).toEqual([]);
     });
 
     it('creates missing lists in the wrapper config', () => {

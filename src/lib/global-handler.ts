@@ -3,7 +3,7 @@ import { dirname, join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { Mapper } from './mapper';
 import { MiniQueue } from './miniqueue';
-import { customStringify, errorToString, writeCharacteristic } from './utils';
+import { customStringify, errorToString, readDependencies, writeCharacteristic } from './utils';
 import type {
     CharacteristicValue,
     CharMapEntry,
@@ -136,6 +136,14 @@ function readCharacteristic(characteristic: HapCharacteristic): Promise<Characte
     });
 }
 
+/** Names of the HAP-NodeJS package. The other one may be installed too, but only the one of the dependencies is used. */
+function getHapPackageNames(homebridgeBasePath: string): string[] {
+    const names = ['@homebridge/hap-nodejs', 'hap-nodejs'];
+    const dependencies = readDependencies(join(homebridgeBasePath, 'package.json'));
+    const declaredNames = names.filter(name => name in dependencies);
+    return declaredNames.length ? declaredNames : names;
+}
+
 /**
  * Global and local mode: starts the Homebridge server of an installed Homebridge (global installation or
  * the one installed into the adapter directory) and intercepts its bridge to mirror all accessories.
@@ -157,8 +165,11 @@ export class GlobalHandler implements HomebridgeHandler {
     private readonly changeListeners = new Map<HapAccessory, (data: ServiceCharacteristicChange) => void>();
     /** Names of the external accessories by UUID as set by the plugin */
     private readonly externalNames = new Map<string, string>();
-    /** The newest write per service, see setValueForCharId() */
-    private readonly latestWrites = new WeakMap<HapService, symbol>();
+    /** See setValueForCharId() */
+    private readonly latestWrites = new WeakMap<HapCharacteristic, symbol>();
+    private readonly runningWrites = new WeakMap<HapService, number>();
+    /** Characteristics that have a listener for warnings, accessories are processed again with every update */
+    private readonly watchedForWarnings = new WeakSet<HapCharacteristic>();
     private ended = false;
     private shutdown: Promise<void> | null = null;
 
@@ -212,7 +223,8 @@ export class GlobalHandler implements HomebridgeHandler {
      * @returns the `dist` directory of HAP-NodeJS or null
      */
     private findHapNodeJs(homebridgeBasePath: string): string | null {
-        for (const name of ['@homebridge/hap-nodejs', 'hap-nodejs']) {
+        const names = getHapPackageNames(homebridgeBasePath);
+        for (const name of names) {
             for (const dir of [join(homebridgeBasePath, 'node_modules', name), join(homebridgeBasePath, '..', name)]) {
                 if (existsSync(join(dir, 'dist'))) {
                     return join(dir, 'dist');
@@ -220,7 +232,7 @@ export class GlobalHandler implements HomebridgeHandler {
             }
         }
         const lookupPaths = [join(homebridgeBasePath, 'node_modules'), homebridgeBasePath];
-        for (const name of ['@homebridge/hap-nodejs', 'hap-nodejs']) {
+        for (const name of names) {
             try {
                 const hapBasePath = dirname(require.resolve(name, { paths: lookupPaths }));
                 this.logger.info(`HAP-NodeJS lookup fallback used: ${hapBasePath}`);
@@ -341,16 +353,20 @@ export class GlobalHandler implements HomebridgeHandler {
                 this.logger.silly(`Add object to charmap with id ${id}/${customStringify(char)}`);
             }
 
-            char.on('characteristic-warning', (type, message, stack) =>
-                this.logger.info(`Characteristic warning for ${id}: ${type} ${message} ${stack}`),
-            );
+            if (!this.watchedForWarnings.has(char)) {
+                this.watchedForWarnings.add(char);
+                char.on('characteristic-warning', (type, message, stack) =>
+                    this.logger.info(`Characteristic warning for ${id}: ${type} ${message} ${stack}`),
+                );
+            }
 
             await this.config.updateState(dev_idname, sr_idname, ch_idname, ch_name, ch_val, common, ch_id);
             if (isReadable(char)) {
-                readCharacteristic(char).then(
-                    value => this.handleCharValue(accessory, service, char, value),
-                    (err: unknown) => this.logger.warn(`Error while getting current value: ${errorToString(err)}`),
-                );
+                readCharacteristic(char)
+                    .then(value => this.handleCharValue(accessory, service, char, value))
+                    .catch((err: unknown) =>
+                        this.logger.warn(`Error while getting current value: ${errorToString(err)}`),
+                    );
                 this.handleCharacteristicPolling(accessory, service, char);
             }
         }
@@ -697,14 +713,25 @@ export class GlobalHandler implements HomebridgeHandler {
                 return;
             }
             const write = Symbol(id);
-            this.latestWrites.set(service, write);
-            await writeCharacteristic(characteristic, value, callback);
-            // While a newer write is running the plugin may still report the value before it
+            this.latestWrites.set(characteristic, write);
+            this.runningWrites.set(service, (this.runningWrites.get(service) ?? 0) + 1);
+            const isAccepted = await writeCharacteristic(characteristic, value, this.config.timers, callback);
+            const otherWrites = (this.runningWrites.get(service) ?? 1) - 1;
+            this.runningWrites.set(service, otherWrites);
+            if (this.ended || this.knownAccessories[accessory.UUID] !== accessory) {
+                return;
+            }
+            // The device keeps its value, but the ioBroker state already has the rejected one
             if (
-                !this.ended &&
-                this.latestWrites.get(service) === write &&
-                this.knownAccessories[accessory.UUID] === accessory
+                !isAccepted &&
+                this.latestWrites.get(characteristic) === write &&
+                characteristic.value !== undefined &&
+                characteristic.value !== null
             ) {
+                await this.handleCharValue(accessory, service, characteristic, characteristic.value);
+            }
+            // While another write is running the plugin may still report the value before it
+            if (!otherWrites) {
                 await this.server?.bridgeService.bridge.___pollAccessoryService(accessory, service);
             }
         } else {

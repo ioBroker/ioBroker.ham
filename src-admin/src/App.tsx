@@ -12,6 +12,7 @@ import {
 } from '@iobroker/gui-components';
 
 import PluginsTable from './Components/PluginsTable';
+import type { NativeChange } from './changes';
 import type { HamNative } from './types';
 import { parseNative, serializeChanges } from './wrapperConfig';
 
@@ -27,6 +28,7 @@ import plLang from './i18n/pl.json';
 import zhCnLang from './i18n/zh-cn.json';
 
 export default class App extends GenericApp<GenericAppProps, GenericAppState> {
+    private saving: Promise<void> = Promise.resolve();
     private parsedNative: { source: Record<string, any>; config: HamNative } | null = null;
 
     public constructor(props: GenericAppProps) {
@@ -61,10 +63,44 @@ export default class App extends GenericApp<GenericAppProps, GenericAppState> {
         return this.parsedNative.config;
     }
 
-    private handleChange(changes: Partial<HamNative>): void {
-        // keeps the format of the JsonConfig editor
-        const newChanges = serializeChanges(this.state.native, changes);
-        this.setState({ native: { ...this.state.native, ...newChanges } }, () => this.onSave(false));
+    public onConnectionReady(): void {
+        void this.socket
+            .subscribeObject(this.instanceId, this.onInstanceChanged)
+            .catch(e => console.error(`Cannot subscribe to the instance: ${e}`));
+    }
+
+    public componentWillUnmount(): void {
+        void this.socket
+            .unsubscribeObject(this.instanceId, this.onInstanceChanged)
+            .catch(e => console.error(`Cannot unsubscribe from the instance: ${e}`));
+        super.componentWillUnmount();
+    }
+
+    private onInstanceChanged = (_id: string, obj: ioBroker.Object | null | undefined): void => {
+        if (obj?.native) {
+            this.setState({ native: obj.native });
+        }
+    };
+
+    /** The changes are applied one after another to the current instance object, so none of them reverts another one */
+    private handleChange(change: NativeChange): void {
+        this.saving = this.saving
+            .then(() => this.saveChange(change))
+            .catch(e => this.showError(`Cannot save configuration: ${e}`));
+    }
+
+    private async saveChange(change: NativeChange): Promise<void> {
+        const obj = await this.socket.getObject(this.instanceId);
+        if (!obj) {
+            throw new Error(`${this.instanceId} does not exist`);
+        }
+        const config = parseNative(obj.native);
+        if (config.wrapperConfigInvalid) {
+            throw new Error('The stored configuration is invalid');
+        }
+        obj.native = { ...obj.native, ...serializeChanges(change(config)) };
+        await this.socket.setObject(this.instanceId, obj);
+        this.setState({ native: obj.native });
     }
 
     public render(): React.JSX.Element {
@@ -100,7 +136,7 @@ export default class App extends GenericApp<GenericAppProps, GenericAppState> {
                             adapterConfig={this.getAdapterConfig()}
                             socket={this.socket}
                             instanceId={this.instanceId}
-                            onChange={changes => this.handleChange(changes)}
+                            onChange={change => this.handleChange(change)}
                             showToast={toast => this.showToast(toast)}
                         />
                         {this.renderError()}

@@ -118,6 +118,13 @@ Global Homebridge Config Directory Path:
 - (Apollon77) Fixed: a state does not jump back to the old value anymore after a write to a slow device
 - (Apollon77) Fixed: value changes are not lost anymore when a plugin updates an accessory directly after adding it (global and local mode)
 - (Apollon77) Fixed: an error in one accessory does not block all following accessories anymore (global and local mode)
+- (Apollon77) Fixed: the update button of the Homebridge tab updates the plugin. Before, only the version in the settings was changed. All instances share the installed plugins, so use the same version in each of them.
+- (Apollon77) Fixed: if a device rejects a value, the state gets the value of the device again
+- (Apollon77) Fixed: a value that changed to `false`, 0 or an empty text during the start is not overwritten by the older value
+- (Apollon77) Fixed: "update all modules" without additional modules does not reinstall Homebridge at every start anymore
+- (Apollon77) Fixed: after a restart during the installation of a plugin, the instance waits until npm has finished instead of starting a second npm
+- (Apollon77) Homebridge tab: if a plugin has several configuration sections, the tab asks which one to edit, and removing the plugin removes all of them
+- (Apollon77) Homebridge tab: saving does not revert changes that were made in the settings meanwhile
 - (Apollon77) Homebridge tab: an existing configuration of a plugin is found in more cases, and the tab asks if it cannot find it
 - (Apollon77) Optimize value determination on accessory initialization
 - (bluefox) Fixed: separators at the beginning or end of the additional npm modules do not start an empty `npm install` anymore

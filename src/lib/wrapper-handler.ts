@@ -1,7 +1,7 @@
 import { Wrapper as HomebridgeWrapper } from 'homebridge-plugin-wrapper';
 import { Mapper } from './mapper';
 import { MiniQueue } from './miniqueue';
-import { customStringify, writeCharacteristic } from './utils';
+import { customStringify, errorToString, writeCharacteristic } from './utils';
 import type {
     CharacteristicValue,
     CharMapEntry,
@@ -25,8 +25,11 @@ export class WrapperHandler implements HomebridgeHandler {
     private homebridgeWrapper: HomebridgeWrapper | null = null;
     private readonly charMap: Record<string, CharMapEntry> = {};
     private readonly knownAccessories: Record<string, HapAccessory> = {};
-    /** The newest write per service, see setValueForCharId() */
-    private readonly latestWrites = new WeakMap<HapService, symbol>();
+    /** See setValueForCharId() */
+    private readonly latestWrites = new WeakMap<HapCharacteristic, symbol>();
+    private readonly runningWrites = new WeakMap<HapService, number>();
+    /** Characteristics that have a listener for warnings, accessories are processed again with every update */
+    private readonly watchedForWarnings = new WeakSet<HapCharacteristic>();
     private ended = false;
     private shutdown: Promise<void> | null = null;
 
@@ -49,7 +52,7 @@ export class WrapperHandler implements HomebridgeHandler {
 
         this.homebridgeWrapper.on('error', (err: unknown) => config.onStartFailed(err));
 
-        this.homebridgeWrapper.on('characteristic-value-change', async (data: CharacteristicChangeEvent) => {
+        this.homebridgeWrapper.on('characteristic-value-change', (data: CharacteristicChangeEvent) => {
             this.logger.info(`Char change event: ${data.oldValue} --> ${data.newValue}`);
             let value = data.newValue;
 
@@ -57,7 +60,9 @@ export class WrapperHandler implements HomebridgeHandler {
             if (data.oldValue !== undefined && data.newValue === undefined) {
                 value = null;
             }
-            await this.handleCharValue(data.accessory, data.service, data.characteristic, value);
+            this.handleCharValue(data.accessory, data.service, data.characteristic, value).catch((err: unknown) =>
+                this.logger.warn(`Error while processing a changed value: ${errorToString(err)}`),
+            );
         });
 
         this.homebridgeWrapper.on('addAccessory', (accessory: HapAccessory) => {
@@ -113,9 +118,12 @@ export class WrapperHandler implements HomebridgeHandler {
                 };
                 this.logger.silly(`Add object to charmap with id ${id}/${customStringify(char)}`);
             }
-            char.on('characteristic-warning', (type, message, stack) => {
-                this.logger.info(`Characteristic warning for ${id}: ${type} ${message} ${stack}`);
-            });
+            if (!this.watchedForWarnings.has(char)) {
+                this.watchedForWarnings.add(char);
+                char.on('characteristic-warning', (type, message, stack) =>
+                    this.logger.info(`Characteristic warning for ${id}: ${type} ${message} ${stack}`),
+                );
+            }
 
             await this.config.updateState(dev_idname, sr_idname, ch_idname, ch_name, ch_val, common, ch_id);
         }
@@ -201,14 +209,25 @@ export class WrapperHandler implements HomebridgeHandler {
                 return;
             }
             const write = Symbol(id);
-            this.latestWrites.set(service, write);
-            await writeCharacteristic(characteristic, value, callback);
-            // While a newer write is running the plugin may still report the value before it
+            this.latestWrites.set(characteristic, write);
+            this.runningWrites.set(service, (this.runningWrites.get(service) ?? 0) + 1);
+            const isAccepted = await writeCharacteristic(characteristic, value, this.config.timers, callback);
+            const otherWrites = (this.runningWrites.get(service) ?? 1) - 1;
+            this.runningWrites.set(service, otherWrites);
+            if (this.ended || this.knownAccessories[accessory.UUID] !== accessory) {
+                return;
+            }
+            // The device keeps its value, but the ioBroker state already has the rejected one
             if (
-                !this.ended &&
-                this.latestWrites.get(service) === write &&
-                this.knownAccessories[accessory.UUID] === accessory
+                !isAccepted &&
+                this.latestWrites.get(characteristic) === write &&
+                characteristic.value !== undefined &&
+                characteristic.value !== null
             ) {
+                await this.handleCharValue(accessory, service, characteristic, characteristic.value);
+            }
+            // While another write is running the plugin may still report the value before it
+            if (!otherWrites) {
                 await this.homebridgeWrapper?.pollAccessoryService(accessory, service);
             }
         } else {

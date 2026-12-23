@@ -51,9 +51,9 @@ function requireBuild(file) {
     return require(path.join(BUILD, file));
 }
 
-/** Timers that run all callbacks on the next tick (for the 1 s start delay of the queue) */
+/** Timers that run the callbacks on the next tick (for the 1 s start delay of the queue), except the 10 s limit of a write */
 const immediateTimers = {
-    setTimeout: cb => setTimeout(cb, 0),
+    setTimeout: (cb, ms) => setTimeout(cb, ms < 10000 ? 0 : ms),
     clearTimeout: t => clearTimeout(t),
 };
 

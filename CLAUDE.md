@@ -12,7 +12,7 @@ TypeScript (CommonJS output). Backend sources live in `src/`, the published/runn
 
 ```bash
 npm run build-backend                     # tsc -p tsconfig.build.json  -> build/
-npm run build                             # build-backend + check-admin + React tab (tasks.ts: clean, npm i, vite build, copy, patch)
+npm run build                             # build-backend + React tab (tasks.ts: clean, npm i, vite build, copy, patch) + check-admin
 npm run check-admin                       # type check of the tab (src-admin/tsconfig.json)
 npm run lint-admin                        # eslint of the tab
 cd src-admin && npm start                 # vite dev server on :3000 against the admin on :8081, open http://localhost:3000/?0
@@ -43,6 +43,8 @@ There is deliberately **no `prepare` script** — `npm ci`/`npm install` does no
 | `src/lib/global-handler.ts` | `GlobalHandler` — global and local mode: starts the Homebridge `Server` of an installation and subclasses its HAP `Bridge` |
 | `src/lib/mapper.ts` | `Mapper` — HomeKit UUIDs/names → ioBroker IDs, roles, types, units |
 | `src/lib/miniqueue.ts` | `MiniQueue` — serializes accessory processing (one queue; a newer job invalidates the waiting one of the same UUID; a failed job is logged) |
+| `src/lib/npm-installer.ts` | `NpmInstaller` — installs missing, outdated (pinned version) or all npm modules; waits for a npm that still runs from a former start |
+| `src/lib/startup-values.ts` | `StartupValues` — values that arrive before the state object exists |
 | `src/lib/types.ts` | minimal shapes of HAP-NodeJS / Homebridge objects, handler interfaces |
 | `src/lib/adapter-config.d.ts` | augments `ioBroker.AdapterConfig` |
 | `src/types/homebridge-plugin-wrapper.d.ts` | typings for the untyped wrapper package |
@@ -66,15 +68,15 @@ Selected in `onReady()` by `useGlobalHomebridge` (wins) / `useLocalHomebridge`, 
 
 ### Objects and states
 
-`<accessory>.<service>.<characteristic>` in the own namespace, names sanitized by `Mapper` (`FORBIDDEN_CHARS` + `[]. *,;'"\`<>\\?` → `-`). Duplicate accessory names get `-<UUID>` appended. Existing devices are registered at start (`native.UUID`/`displayName`) so IDs stay stable. Values that arrive before the state object exists are postponed (`lastRealStateValue`); "empty" values (`null`, `0`, `false`, `''`) are discarded in that phase. Accessories are never deleted automatically.
+`<accessory>.<service>.<characteristic>` in the own namespace, names sanitized by `Mapper` (`FORBIDDEN_CHARS` + `[]. *,;'"\`<>\\?` → `-`). Duplicate accessory names get `-<UUID>` appended. Existing devices are registered at start (`native.UUID`/`displayName`) so IDs stay stable. Values that arrive before the state object exists are postponed (`StartupValues`); "empty" values (`null`, `0`, `false`, `''`) are discarded in that phase, except if they follow another value. Accessories are never deleted automatically.
 
 ### wrapperConfig
 
-The JsonConfig `jsonEditor` stores `native.wrapperConfig` as **JSON string**, instances created before have an object. `src/lib/utils.ts` (`parseWrapperConfig`) and `src-admin/src/wrapperConfig.ts` accept both; the tab writes back in the format it found.
+The JsonConfig `jsonEditor` stores `native.wrapperConfig` as **JSON string**, instances created before have an object. `src/lib/utils.ts` (`parseWrapperConfig`) and `src-admin/src/wrapperConfig.ts` accept both; the tab always saves a string.
 
 ### Admin tab (`src-admin/`)
 
-- `App.tsx` extends `GenericApp` (no bottom buttons, saves itself via `onSave(false)` after every change); the theme, including the modern Admin 8 themes, comes from the admin.
+- `App.tsx` extends `GenericApp` (no bottom buttons, `handleChange()` applies every change (`changes.ts`) to the current instance object, one after another, and the tab follows changes of the object); the theme, including the modern Admin 8 themes, comes from the admin.
 - `Components/PluginsTable.tsx` searches `registry.npmjs.org/-/v1/search` (`keywords:homebridge-plugin`, server side paging) and reads the installed modules from `registry.npmjs.org/<name>/latest`. Installed modules are always on page 1.
 - `Components/ConfigDialog.tsx` loads `config.schema.json` of a plugin from jsDelivr (10 s timeout) and renders it with rjsf; without a schema (or with an unsupported one) it falls back to a JSON editor (Ace). The section of a plugin is found by the remembered alias, then by the alias of the schema; otherwise the user selects one of the unassigned sections or starts a new one.
 - `TabCache.ts` remembers in `native.tabCache` (JsonConfig removes attributes that begin with `_` when it saves) which `platforms`/`accessories` entry belongs to which npm module.

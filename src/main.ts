@@ -1,24 +1,16 @@
-import { exec } from 'node:child_process';
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
 import * as utils from '@iobroker/adapter-core';
 import { GlobalHandler } from './lib/global-handler';
+import { NpmInstaller } from './lib/npm-installer';
+import { StartupValues } from './lib/startup-values';
 import { WrapperHandler } from './lib/wrapper-handler';
 import type { CharacteristicValue, HamLogger, HandlerConfig, HomebridgeHandler, WrapperConfig } from './lib/types';
-import {
-    completeStateCommon,
-    errorToString,
-    getLibraryDir,
-    isEmptyValue,
-    isHomebridgeInstallNeeded,
-    parseWrapperConfig,
-    splitLibraries,
-} from './lib/utils';
+import { completeStateCommon, errorToString, parseWrapperConfig, splitLibraries } from './lib/utils';
 
 /** Homebridge version installed into the adapter directory in local mode */
 const INSTALL_LOCAL_HOMEBRIDGE_VERSION = '2.6.0';
-const INSTALL_ATTEMPTS = 3;
 /**
  * Minimum time in ms the plugins have for asynchronous work at shutdown, because Homebridge does not wait for it.
  * Must be below `common.stopTimeout`.
@@ -28,17 +20,20 @@ const PLUGIN_SHUTDOWN_TIME = 1000;
 /** Root directory of the adapter. This file is compiled to build/main.js, plugins are installed one level up. */
 const ADAPTER_DIR = join(__dirname, '..');
 
-interface LastRealStateValue {
-    val: CharacteristicValue;
-    ts: number;
-    alreadySet: boolean;
-}
-
 class HamAdapter extends utils.Adapter {
     private homebridgeHandler: HomebridgeHandler | null = null;
     private readonly npmLibrariesToInstall: string[] = [];
-    private readonly initializedStateObjects: Record<string, boolean> = {};
-    private readonly lastRealStateValue: Record<string, LastRealStateValue> = {};
+    private readonly npmInstaller = new NpmInstaller({
+        dir: ADAPTER_DIR,
+        logger: {
+            info: message => this.log.info(message),
+            warn: message => this.log.warn(message),
+            error: message => this.log.error(message),
+        },
+        delay: ms => this.delay(ms),
+    });
+    private readonly startupValues = new StartupValues();
+    private stopping = false;
     private readonly dataDir = utils.getAbsoluteDefaultDataDir();
 
     public constructor(options: Partial<utils.AdapterOptions> = {}) {
@@ -71,6 +66,10 @@ class HamAdapter extends utils.Adapter {
 
     /** Stops the adapter with an error code, so js-controller restarts it */
     private async onStartFailed(err: unknown): Promise<void> {
+        if (this.stopping) {
+            this.log.debug(`Start canceled: ${errorToString(err)}`);
+            return;
+        }
         this.log.error(`Cannot start Homebridge: ${(err instanceof Error && err.stack) || errorToString(err)}`);
         await this.shutdownHomebridge();
         this.terminate('Homebridge cannot be started', utils.EXIT_CODES.UNCAUGHT_EXCEPTION);
@@ -93,6 +92,8 @@ class HamAdapter extends utils.Adapter {
 
     // is called when adapter shuts down - callback has to be called under any circumstances!
     private onUnload(callback: () => void): void {
+        this.stopping = true;
+        this.npmInstaller.stop();
         void this.shutdownHomebridge().then(() => {
             this.log.info('cleaned everything up...');
             callback();
@@ -164,6 +165,7 @@ class HamAdapter extends utils.Adapter {
         common = completeStateCommon(common, name);
 
         this.log.info(`updateState ${id}: value = ${value} /common= ${JSON.stringify(common)}`);
+        this.startupValues.startCreation(id);
 
         await this.extendObject(id, {
             type: 'state',
@@ -174,19 +176,11 @@ class HamAdapter extends utils.Adapter {
             },
         });
 
-        this.initializedStateObjects[id] = true;
-
-        const lastValue = this.lastRealStateValue[id];
-        if (lastValue && !lastValue.alreadySet) {
-            // When a setState came before objects were initialized set the postponed value now
-            this.log.debug(`updateState ${id}: set postponed value = ${lastValue.val}`);
-            lastValue.alreadySet = true;
-            await this.setState(id, {
-                val: lastValue.val,
-                ts: lastValue.ts,
-                ack: true,
-            });
-        } else if (value !== undefined && !lastValue) {
+        const postponedValue = this.startupValues.finishCreation(id);
+        if (postponedValue) {
+            this.log.debug(`updateState ${id}: set postponed value = ${postponedValue.val}`);
+            await this.setState(id, { ...postponedValue, ack: true });
+        } else if (value !== undefined && !this.startupValues.hasReportedValue(id)) {
             // Only set values from object definition if no real queried value exists
             this.log.debug(`updateState ${id}: set value = ${value}`);
             await this.setState(id, { val: value, ack: true });
@@ -201,23 +195,10 @@ class HamAdapter extends utils.Adapter {
     ): Promise<void> => {
         const id = `${dev_id}.${ch_id}.${st_id}`;
         this.log.debug(`setState ${id}: set value = ${value}`);
-        if (!this.initializedStateObjects[id]) {
-            if (isEmptyValue(value)) {
-                this.log.debug(`setState ${id}: discard value because most likely "no value" available right now`);
-                return;
-            }
-            this.lastRealStateValue[id] = {
-                val: value,
-                ts: Date.now(),
-                alreadySet: false,
-            };
+        if (this.startupValues.postpone(id, value)) {
+            this.log.debug(`setState ${id}: postponed, because the object does not exist yet`);
             return;
         }
-        this.lastRealStateValue[id] = {
-            val: value,
-            ts: Date.now(),
-            alreadySet: true,
-        };
         await this.setState(id, value, true);
     };
 
@@ -352,64 +333,11 @@ class HamAdapter extends utils.Adapter {
         this.homebridgeHandler.start();
     }
 
-    private installNpm(npmLib: string): Promise<void> {
-        if (!existsSync(join(ADAPTER_DIR, 'node_modules'))) {
-            mkdirSync(join(ADAPTER_DIR, 'node_modules'));
-        }
-
-        const cmd = `npm install ${npmLib} --production  --loglevel error`;
-        this.log.info(`${cmd} (System call)`);
-
-        return new Promise(resolve => {
-            const child = exec(cmd, {
-                cwd: ADAPTER_DIR,
-                windowsHide: true,
-            });
-
-            child.stdout?.on('data', (buf: Buffer | string) => this.log.info(buf.toString('utf8')));
-            child.stderr?.on('data', (buf: Buffer | string) => this.log.info(buf.toString('utf8')));
-
-            child.on('exit', (code, signal) => {
-                if (code !== 0) {
-                    this.log.error(`Cannot install ${npmLib}: ${code ?? signal}`);
-                }
-                resolve();
-            });
-        });
-    }
-
-    /**
-     * Installs the library if it is missing (or always for URLs / updateLibraries / force) with up to 3 attempts. A failed
-     * installation from a URL and a failed update of an existing library are only logged and not repeated.
-     *
-     * @param npmLib npm package (with optional version) or URL
-     * @param force install even if the package already exists (e.g. in another version)
-     * @throws {Error} if the library is still missing after the last attempt
-     */
-    private async installNpmLibraryWithRetries(npmLib: string, force = false): Promise<void> {
-        const isUrl = npmLib.includes('://');
-        const packageJson = join(ADAPTER_DIR, 'node_modules', getLibraryDir(npmLib), 'package.json');
-        const isMissing = (): boolean => !isUrl && !existsSync(packageJson);
-
-        if (!isUrl && !force && !this.config.updateLibraries && !isMissing()) {
-            return;
-        }
-        for (let attempt = 1; attempt <= INSTALL_ATTEMPTS; attempt++) {
-            await this.installNpm(npmLib);
-            if (!isMissing()) {
-                return;
-            }
-        }
-        throw new Error(`Library ${npmLib} not installed after ${INSTALL_ATTEMPTS} attempts`);
-    }
-
     private async installLibraries(): Promise<void> {
-        while (this.npmLibrariesToInstall.length) {
+        while (this.npmLibrariesToInstall.length && !this.stopping) {
             const lib = this.npmLibrariesToInstall[0];
-            this.log.info(`Install/Update ${lib}`);
-
             try {
-                await this.installNpmLibraryWithRetries(lib);
+                await this.npmInstaller.install(lib, this.config.updateLibraries);
             } catch (err) {
                 this.log.error(errorToString(err));
             }
@@ -424,21 +352,23 @@ class HamAdapter extends utils.Adapter {
         }
 
         if (this.npmLibrariesToInstall.length) {
-            this.log.info(`Install/Update the following Libraries: ${this.npmLibrariesToInstall.join(', ')}`);
+            this.log.info(`Check the following Libraries: ${this.npmLibrariesToInstall.join(', ')}`);
             await this.installLibraries();
-            if (this.config.updateLibraries) {
-                this.log.info('All NPM Modules got reinstalled/updated ... restarting ...');
-                await this.extendForeignObjectAsync(`system.adapter.${this.namespace}`, {
-                    native: {
-                        updateLibraries: false,
-                    },
-                });
-                return false;
-            }
-            this.log.info('All Libraries installed/updated');
-            return true;
+        } else {
+            this.log.info('No additional Libraries to install ...');
         }
-        this.log.info('No additional Libraries to install ...');
+        if (this.stopping) {
+            return false;
+        }
+        if (this.config.updateLibraries) {
+            this.log.info('Installation of all NPM Modules finished ... restarting ...');
+            await this.extendForeignObjectAsync(`system.adapter.${this.namespace}`, {
+                native: {
+                    updateLibraries: false,
+                },
+            });
+            return false;
+        }
         return true;
     }
 
@@ -464,32 +394,7 @@ class HamAdapter extends utils.Adapter {
             }
         }
 
-        if (this.isLocalHomebridgeOutdated() || this.config.updateLibraries) {
-            this.log.info(`Need to install/update homebridge@${INSTALL_LOCAL_HOMEBRIDGE_VERSION}`);
-            // force: an existing Homebridge in another version must be replaced
-            await this.installNpmLibraryWithRetries(`homebridge@${INSTALL_LOCAL_HOMEBRIDGE_VERSION}`, true);
-            if (this.isLocalHomebridgeOutdated()) {
-                this.log.warn(
-                    `homebridge@${INSTALL_LOCAL_HOMEBRIDGE_VERSION} could not be installed, the existing version is used`,
-                );
-            } else {
-                this.log.debug('Install/Update homebridge done');
-            }
-        }
-    }
-
-    private isLocalHomebridgeOutdated(): boolean {
-        const homebridgePackage = join(ADAPTER_DIR, 'node_modules', 'homebridge', 'package.json');
-        let packageJson: string | null = null;
-        if (existsSync(homebridgePackage)) {
-            try {
-                packageJson = readFileSync(homebridgePackage, 'utf-8');
-            } catch {
-                // unreadable: treated like an invalid package.json
-                packageJson = '';
-            }
-        }
-        return isHomebridgeInstallNeeded(packageJson, INSTALL_LOCAL_HOMEBRIDGE_VERSION);
+        await this.npmInstaller.install(`homebridge@${INSTALL_LOCAL_HOMEBRIDGE_VERSION}`, this.config.updateLibraries);
     }
 }
 

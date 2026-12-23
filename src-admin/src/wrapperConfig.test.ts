@@ -54,17 +54,12 @@ describe('parseNative', () => {
 describe('serializeChanges', () => {
     const config = { platforms: [{ platform: 'P' }], accessories: [] };
 
-    it('writes the config as indented string if it was stored as string', () => {
-        const changes = serializeChanges({ wrapperConfig: '{}' }, { wrapperConfig: config, libraries: 'a' });
+    it('writes the config as indented string', () => {
+        const changes = serializeChanges({ wrapperConfig: config, libraries: 'a' });
         expect(changes).toEqual({ wrapperConfig: JSON.stringify(config, null, 2), libraries: 'a' });
     });
 
-    it('keeps objects if it was stored as object', () => {
-        const changes = serializeChanges({ wrapperConfig: {} }, { wrapperConfig: config });
-        expect(changes.wrapperConfig).toBe(config);
-    });
-
     it('leaves other changes alone', () => {
-        expect(serializeChanges({ wrapperConfig: '{}' }, { libraries: 'b' })).toEqual({ libraries: 'b' });
+        expect(serializeChanges({ libraries: 'b' })).toStrictEqual({ libraries: 'b' });
     });
 });

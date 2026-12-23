@@ -39,13 +39,10 @@ export function parseNative(native: Record<string, any>): HamNative {
     };
 }
 
-/**
- * Prepares the changes of the tab for saving: if the stored `wrapperConfig` is a string (JsonConfig editor),
- * the changed one is written as indented JSON string again.
- */
-export function serializeChanges(native: Record<string, any>, changes: Partial<HamNative>): Record<string, unknown> {
+/** Prepares the changes of the tab for saving: `wrapperConfig` is written as indented JSON string like in the settings. */
+export function serializeChanges(changes: Partial<HamNative>): Record<string, unknown> {
     const newChanges: Record<string, unknown> = { ...changes };
-    if (changes.wrapperConfig && typeof native.wrapperConfig === 'string') {
+    if (changes.wrapperConfig) {
         newChanges.wrapperConfig = JSON.stringify(changes.wrapperConfig, null, 2);
     }
     return newChanges;

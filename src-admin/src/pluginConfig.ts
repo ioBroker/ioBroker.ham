@@ -75,3 +75,26 @@ export function parsePluginSchema(content: unknown): PluginConfigSchema {
 export function withPluginAlias(config: PluginConfig, schema: PluginConfigSchema): PluginConfig {
     return config.platform || config.accessory ? config : { ...config, [schema.pluginType]: schema.pluginAlias };
 }
+
+/** ms to wait for config.schema.json */
+const SCHEMA_TIMEOUT = 10000;
+
+// Modules whose schema could not be fetched, they are not requested again (only kept in memory)
+const skipFetchModules = new Set<string>();
+
+/** Loads the schema of a plugin, null if there is none or it cannot be used */
+export async function loadPluginSchema(moduleName: string): Promise<PluginConfigSchema | null> {
+    if (skipFetchModules.has(moduleName)) {
+        return null;
+    }
+    try {
+        const response = await fetch(`https://cdn.jsdelivr.net/npm/${encodeURI(moduleName)}/config.schema.json`, {
+            signal: AbortSignal.timeout(SCHEMA_TIMEOUT),
+        });
+        return parsePluginSchema(await response.json());
+    } catch (err) {
+        console.error(err);
+        skipFetchModules.add(moduleName);
+        return null;
+    }
+}

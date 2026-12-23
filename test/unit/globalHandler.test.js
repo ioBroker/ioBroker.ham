@@ -136,7 +136,11 @@ export { Server };`,
 /** Homebridge 1 (global installation): CommonJS in lib/, hap-nodejs in its own node_modules */
 function createHomebridge1(dir, withHap = true) {
     const files = {
-        'homebridge/package.json': { name: 'homebridge', version: '1.5.0' },
+        'homebridge/package.json': {
+            name: 'homebridge',
+            version: '1.5.0',
+            dependencies: { 'hap-nodejs': '0.10.2' },
+        },
         'homebridge/lib/user.js': `'use strict';
 ${USER_CLASS}
 exports.User = User;
@@ -153,6 +157,9 @@ exports.Server = Server;
     };
     if (withHap) {
         Object.assign(files, {
+            // belongs to another package, Homebridge 1 does not use it
+            '@homebridge/hap-nodejs/package.json': { name: '@homebridge/hap-nodejs', version: '2.4.0', main: 'dist/index.js' },
+            '@homebridge/hap-nodejs/dist/index.js': hapIndex(true),
             'homebridge/node_modules/hap-nodejs/package.json': { name: 'hap-nodejs', version: '0.10.2', main: 'dist/index.js' },
             'homebridge/node_modules/hap-nodejs/dist/index.js': hapIndex(false),
             'homebridge/node_modules/hap-nodejs/dist/lib/model/HAPStorage.js': HAP_STORAGE,
@@ -348,6 +355,21 @@ describe('GlobalHandler', () => {
             assert.strictEqual(lamp.listenerCount(), 1);
         });
 
+        it('logs an error while writing the first value', async () => {
+            const { bridge, calls, config } = createHandler();
+            config.setState = () => Promise.reject(new Error('no database'));
+            await bridge.___wrapperAccessoryLogic(createLamp(HapTypes));
+            await flush();
+            assert.ok(calls.log.some(l => l.level === 'warn' && /current value: Error: no database/.test(l.message)));
+        });
+
+        it('listens only once for warnings if an accessory is updated', async () => {
+            const { bridge, calls } = createHandler();
+            const lamp = await addLamp(bridge, calls);
+            await bridge.___wrapperAccessoryLogic(lamp);
+            assert.strictEqual(lamp.services[1].characteristics[0].listeners['characteristic-warning'].length, 1);
+        });
+
         it('removes the event listener with the accessory and registers it again', async () => {
             const { bridge, calls } = createHandler();
             const lamp = await addLamp(bridge, calls);
@@ -509,11 +531,11 @@ describe('GlobalHandler', () => {
         });
 
         async function startForWrite() {
-            const { handler, bridge, calls } = createHandler();
+            const { handler, bridge, calls, config } = createHandler();
             const lamp = await addLamp(bridge, calls);
             const brightness = lamp.services[1].characteristics[1];
             const before = brightness.getValueCalls;
-            return { handler, bridge, lamp, polls: () => brightness.getValueCalls - before };
+            return { handler, bridge, lamp, calls, config, polls: () => brightness.getValueCalls - before };
         }
 
         it('polls after a write only when the plugin has processed it', async () => {
@@ -548,6 +570,42 @@ describe('GlobalHandler', () => {
             assert.strictEqual(polls(), 1);
         });
 
+        it('polls after the last write that finishes, also if it is an older one', async () => {
+            const { handler, lamp, polls } = await startForWrite();
+            const on = lamp.services[1].characteristics[0];
+            const finish = [];
+            on.setting = new Promise(resolve => finish.push(resolve));
+            const first = setValue(handler, 'Lamp.Lamp.On', true);
+            on.setting = new Promise(resolve => finish.push(resolve));
+            const second = setValue(handler, 'Lamp.Lamp.On', false);
+            finish[1]();
+            await second;
+            await flush();
+            assert.strictEqual(polls(), 0);
+            finish[0]();
+            await first;
+            await flush();
+            assert.strictEqual(polls(), 1);
+        });
+
+        it('polls after a write although an older one was never answered', async () => {
+            const timers = createManualTimers();
+            const { handler, lamp, polls, config } = await startForWrite();
+            config.timers = timers;
+            const on = lamp.services[1].characteristics[0];
+            on.setting = new Promise(() => {});
+            void setValue(handler, 'Lamp.Lamp.On', true);
+            assert.deepStrictEqual(timers.pending.map(t => t.ms), [10000]);
+            timers.tick();
+            await flush();
+            assert.strictEqual(polls(), 1);
+            on.setting = null;
+            await setValue(handler, 'Lamp.Lamp.On', false);
+            await flush();
+            assert.strictEqual(polls(), 2);
+            assert.strictEqual(timers.pending.length, 0);
+        });
+
         it('does not poll after a write if the handler ended or the accessory was removed or replaced', async () => {
             for (const stop of [
                 c => c.handler.end(),
@@ -573,6 +631,44 @@ describe('GlobalHandler', () => {
             assert.strictEqual((await setValue(handler, 'Lamp.Lamp.On', true)).err, -70402);
             await flush();
             assert.strictEqual(polls(), 1);
+        });
+
+        it('restores the value of the device after a rejected write, also if it cannot be read', async () => {
+            const { handler, lamp, calls } = await startForWrite();
+            const on = lamp.services[1].characteristics[0];
+            on.getValueError = new Error('offline');
+            on.value = false;
+            calls.setState.length = 0;
+            on.setting = Promise.reject(-70402);
+            await setValue(handler, 'Lamp.Lamp.On', true);
+            await flush();
+            assert.deepStrictEqual(calls.setState[0], ['Lamp', 'Lamp', 'On', false]);
+        });
+
+        it('does not restore the value if a newer write of the characteristic is running', async () => {
+            const { handler, lamp, calls } = await startForWrite();
+            const on = lamp.services[1].characteristics[0];
+            on.value = false;
+            calls.setState.length = 0;
+            on.setting = Promise.reject(-70402);
+            const first = setValue(handler, 'Lamp.Lamp.On', true);
+            on.setting = new Promise(() => {});
+            void setValue(handler, 'Lamp.Lamp.On', true);
+            await first;
+            await flush();
+            assert.deepStrictEqual(calls.setState, []);
+        });
+
+        it('does not write an unknown value after a rejected write', async () => {
+            const { handler, lamp, calls } = await startForWrite();
+            const on = lamp.services[1].characteristics[0];
+            on.getValueError = new Error('offline');
+            on.value = null;
+            calls.setState.length = 0;
+            on.setting = Promise.reject(-70402);
+            await setValue(handler, 'Lamp.Lamp.On', true);
+            await flush();
+            assert.ok(!calls.setState.some(c => c[2] === 'On'));
         });
 
         it('does not set read-only characteristics', async () => {

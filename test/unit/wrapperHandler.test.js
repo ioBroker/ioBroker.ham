@@ -1,7 +1,7 @@
 'use strict';
 
 const assert = require('node:assert');
-const { requireBuild, createLamp, createHandlerConfig, waitFor, flush, FakeWrapper } = require('./helpers');
+const { requireBuild, createLamp, createHandlerConfig, createManualTimers, waitFor, flush, FakeWrapper } = require('./helpers');
 
 const { WrapperHandler } = requireBuild('lib/wrapper-handler.js');
 const { HapTypes } = require('./helpers').installFakeWrapper();
@@ -190,6 +190,42 @@ describe('WrapperHandler', () => {
         assert.strictEqual(wrapper.polled.length, 1);
     });
 
+    it('polls after the last write that finishes, also if it is an older one', async () => {
+        const { handler, wrapper, lamp } = await startWithLamp();
+        const on = lamp.services[1].characteristics[0];
+        const finish = [];
+        on.setting = new Promise(resolve => finish.push(resolve));
+        const first = setValue(handler, 'Lamp.Lamp.On', true);
+        on.setting = new Promise(resolve => finish.push(resolve));
+        const second = setValue(handler, 'Lamp.Lamp.On', false);
+        finish[1]();
+        await second;
+        await flush();
+        assert.strictEqual(wrapper.polled.length, 0);
+        finish[0]();
+        await first;
+        await flush();
+        assert.strictEqual(wrapper.polled.length, 1);
+    });
+
+    it('polls after a write although an older one was never answered', async () => {
+        const timers = createManualTimers();
+        const { handler, wrapper, lamp, config } = await startWithLamp();
+        config.timers = timers;
+        const on = lamp.services[1].characteristics[0];
+        on.setting = new Promise(() => {});
+        void setValue(handler, 'Lamp.Lamp.On', true);
+        assert.deepStrictEqual(timers.pending.map(t => t.ms), [10000]);
+        timers.tick();
+        await flush();
+        assert.strictEqual(wrapper.polled.length, 1);
+        on.setting = null;
+        await setValue(handler, 'Lamp.Lamp.On', false);
+        await flush();
+        assert.strictEqual(wrapper.polled.length, 2);
+        assert.strictEqual(timers.pending.length, 0);
+    });
+
     it('does not poll after a write if the handler ended or the accessory was removed or replaced', async () => {
         const replaceLamp = async c => {
             c.wrapper.emit('addAccessory', createLamp(HapTypes));
@@ -215,6 +251,44 @@ describe('WrapperHandler', () => {
         assert.strictEqual((await setValue(handler, 'Lamp.Lamp.On', true)).err, -70402);
         await flush();
         assert.strictEqual(wrapper.polled.length, 1);
+    });
+
+    it('restores the value of the device after a rejected write, also if it cannot be read', async () => {
+        const { handler, lamp, calls } = await startWithLamp();
+        const on = lamp.services[1].characteristics[0];
+        on.getValueError = new Error('offline');
+        on.value = false;
+        calls.setState.length = 0;
+        on.setting = Promise.reject(-70402);
+        await setValue(handler, 'Lamp.Lamp.On', true);
+        await flush();
+        assert.deepStrictEqual(calls.setState[0], ['Lamp', 'Lamp', 'On', false]);
+    });
+
+    it('does not restore the value if a newer write of the characteristic is running', async () => {
+        const { handler, lamp, calls } = await startWithLamp();
+        const on = lamp.services[1].characteristics[0];
+        on.value = false;
+        calls.setState.length = 0;
+        on.setting = Promise.reject(-70402);
+        const first = setValue(handler, 'Lamp.Lamp.On', true);
+        on.setting = new Promise(() => {});
+        void setValue(handler, 'Lamp.Lamp.On', true);
+        await first;
+        await flush();
+        assert.deepStrictEqual(calls.setState, []);
+    });
+
+    it('does not write an unknown value after a rejected write', async () => {
+        const { handler, lamp, calls } = await startWithLamp();
+        const on = lamp.services[1].characteristics[0];
+        on.getValueError = new Error('offline');
+        on.value = null;
+        calls.setState.length = 0;
+        on.setting = Promise.reject(-70402);
+        await setValue(handler, 'Lamp.Lamp.On', true);
+        await flush();
+        assert.ok(!calls.setState.some(c => c[2] === 'On'));
     });
 
     it('does not set read-only characteristics', async () => {
@@ -263,6 +337,28 @@ describe('WrapperHandler', () => {
         finish();
         await Promise.all([first, second]);
         assert.strictEqual(wrapper.finishCalls, 1);
+    });
+
+    it('listens only once for warnings if an accessory is updated', async () => {
+        const { wrapper, lamp, calls } = await startWithLamp();
+        const count = calls.updateState.length;
+        wrapper.emit('updateAccessory', lamp);
+        await waitFor(() => calls.updateState.length >= 2 * count);
+        assert.strictEqual(lamp.services[1].characteristics[0].listeners['characteristic-warning'].length, 1);
+    });
+
+    it('logs an error while writing a changed value', async () => {
+        const { wrapper, lamp, calls, config } = await startWithLamp();
+        config.setState = () => Promise.reject(new Error('no database'));
+        const service = lamp.services[1];
+        wrapper.emit('characteristic-value-change', {
+            accessory: lamp,
+            service,
+            characteristic: service.characteristics[0],
+            newValue: true,
+        });
+        await flush();
+        assert.ok(calls.log.some(l => l.level === 'warn' && /changed value: Error: no database/.test(l.message)));
     });
 
     it('does not start after end()', async () => {
