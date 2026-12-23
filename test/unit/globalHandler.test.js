@@ -4,6 +4,7 @@ const assert = require('node:assert');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
+const { pathToFileURL } = require('node:url');
 const {
     requireBuild,
     createLamp,
@@ -122,9 +123,13 @@ function createHomebridge2(dir) {
     static setDebugEnabled(enabled = true) {
         globalThis.__hamTest.debug = enabled;
     }
+    log() {}
 }
 `,
         'homebridge/dist/server.js': `import hap from '@homebridge/hap-nodejs';
+import { Logger } from './logger.js';
+// like Homebridge 2, which creates some loggers while it is loaded
+globalThis.__hamTest.earlyLog = Logger.prototype.log;
 ${serverClass('', "import { EventEmitter } from 'node:events';")}
 export { Server };`,
         '@homebridge/hap-nodejs/package.json': { name: '@homebridge/hap-nodejs', version: '2.4.0', main: 'dist/index.js' },
@@ -756,7 +761,7 @@ describe('GlobalHandler', () => {
         });
 
         it('loads Homebridge 2 (ES module) and its @homebridge/hap-nodejs', async () => {
-            const { config } = createHandlerConfig({ debugModeEnabled: true, insecureAccess: true });
+            const { config, calls } = createHandlerConfig({ debugModeEnabled: true, insecureAccess: true });
             const handler = new GlobalHandler();
             await handler.init({
                 ...config,
@@ -766,6 +771,8 @@ describe('GlobalHandler', () => {
             const state = globalThis.__hamTest;
             assert.strictEqual(state.storagePath, path.join(tmpDir, 'config2'));
             assert.strictEqual(state.debug, true, 'the static Logger.setDebugEnabled() is used');
+            state.earlyLog.call({ prefix: 'Matter' }, 'error', 'failed');
+            assert.deepStrictEqual(calls.pluginLog, [['error', '[Matter] failed']], 'also for early loggers');
 
             handler.start();
             await flush();
@@ -819,6 +826,14 @@ describe('GlobalHandler', () => {
             });
             return { handler, calls };
         }
+
+        it('passes the messages of the plugins to the adapter', async () => {
+            const { calls } = await initHomebridge2();
+            const file = path.join(tmpDir, 'hb2', 'node_modules', 'homebridge', 'dist', 'logger.js');
+            const { Logger } = await import(pathToFileURL(file).href);
+            Logger.prototype.log.call({ prefix: 'Ecobee' }, 'info', 'Enter the code');
+            assert.deepStrictEqual(calls.pluginLog, [['info', '[Ecobee] Enter the code']]);
+        });
 
         it('reports an error of the asynchronous start', async () => {
             const { handler, calls } = await initHomebridge2();

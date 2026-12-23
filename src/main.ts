@@ -235,6 +235,7 @@ class HamAdapter extends utils.Adapter {
     // is called when databases are connected and adapter received configuration.
     private async onReady(): Promise<void> {
         const usedLogger: HamLogger = {
+            plugin: (level, message: string): void => this.log[level](message),
             info: (message: string): void => this.log.debug(message),
             warn: (message: string): void => this.log.warn(message),
             debug: (message: string): void => this.log.debug(message),

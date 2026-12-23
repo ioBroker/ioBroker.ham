@@ -3,6 +3,7 @@ import { dirname, join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { Mapper } from './mapper';
 import { MiniQueue } from './miniqueue';
+import { redirectPluginLog, type HomebridgeLoggerClass } from './plugin-log';
 import { customStringify, errorToString, readDependencies, writeCharacteristic } from './utils';
 import type {
     CharacteristicValue,
@@ -84,8 +85,8 @@ interface HomebridgeServerModule {
 }
 
 interface HomebridgeLoggerModule {
-    /** Homebridge 2 */
-    Logger?: { setDebugEnabled?(enabled?: boolean): void };
+    /** Homebridge >= 1.0 */
+    Logger?: HomebridgeLoggerClass;
     /** Homebridge 1 */
     setDebugEnabled?(enabled?: boolean): void;
 }
@@ -199,8 +200,11 @@ export class GlobalHandler implements HomebridgeHandler {
         this.hapStorage =
             this.hap.HAPStorage ||
             (require(join(hapBasePath, 'lib/model/HAPStorage')) as { HAPStorage: HapStorageClass }).HAPStorage;
-        this.Server = await loadHomebridgeModule<HomebridgeServerModule>(homebridgeBasePath, 'server');
         const homebridgeLogger = await loadHomebridgeModule<HomebridgeLoggerModule>(homebridgeBasePath, 'logger');
+        if (homebridgeLogger.Logger) {
+            redirectPluginLog(homebridgeLogger.Logger, (level, message) => this.logger.plugin(level, message));
+        }
+        this.Server = await loadHomebridgeModule<HomebridgeServerModule>(homebridgeBasePath, 'server');
         if (config.debugModeEnabled) {
             // Homebridge 2 has only the static method, Homebridge 1 additionally the exported function
             if (homebridgeLogger.Logger?.setDebugEnabled) {

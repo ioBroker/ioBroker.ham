@@ -42,3 +42,12 @@ declare module 'homebridge-plugin-wrapper' {
     /** UUIDs of the HomeKit service (`*_STYPE`) and characteristic (`*_CTYPE`) types */
     export const HapTypes: Record<string, string>;
 }
+
+/** Logger of the Homebridge in the package, the wrapper and the plugins use the same module instance */
+declare module 'homebridge-plugin-wrapper/homebridge/dist/logger.js' {
+    export class Logger {
+        public readonly prefix?: string;
+        public static setDebugEnabled(enabled?: boolean): void;
+        public log(this: { prefix?: string }, level: string, message: string, ...parameters: unknown[]): void;
+    }
+}
