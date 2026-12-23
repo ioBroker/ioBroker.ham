@@ -104,6 +104,7 @@ Global Homebridge Config Directory Path:
 - (@Apollon77) BREAKING: Node.js 22 (>= 22.20), 24 or 26 is required, also js-controller >= 6.0.11 and Admin >= 7.6.17
 - (@bluefox/@Apollon77) BREAKING: Homebridge 2.6.0 (HAP-NodeJS 2.4.0) in wrapper and local mode. Plugins must be compatible with Homebridge 2 - check your plugins for updates! Plugins that are not maintained anymore (e.g. homebridge-sun-position) may stop working.
 - (@bluefox) Global mode supports Homebridge 2 installations (Homebridge 1 still works)
+- (@Apollon77) Added the Ukrainian translation
 - (@bluefox) Fixed: a local Homebridge in another version is updated to the Homebridge version the adapter requires
 - (@bluefox) Fixed: the valid values of characteristics are written to `common.states`
 - (@bluefox) Fixed: the option "Use insecure Homebridge mode" is used in global and local mode
@@ -123,6 +124,7 @@ Global Homebridge Config Directory Path:
 - (@Apollon77) Homebridge tab: if a plugin has several configuration sections, the tab asks which one to edit, and removing the plugin removes all of them
 - (@Apollon77) Homebridge tab: saving does not revert changes that were made in the settings meanwhile
 - (@Apollon77) Homebridge tab: an existing configuration of a plugin is found in more cases, and the tab asks if it cannot find it
+- (@Apollon77) Fixed: changes that plugins make to the Homebridge configuration (e.g. a renewed login token of homebridge-ring) are kept in wrapper and local mode
 - (@Apollon77) Optimize value determination on accessory initialization
 
 ### 5.3.1 (2022-09-28)

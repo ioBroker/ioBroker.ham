@@ -4,6 +4,7 @@ import { setTimeout as sleep } from 'node:timers/promises';
 import * as utils from '@iobroker/adapter-core';
 import { GlobalHandler } from './lib/global-handler';
 import { NpmInstaller } from './lib/npm-installer';
+import { forgetWrittenConfig, mergePluginChanges, rememberWrittenConfig } from './lib/plugin-config-changes';
 import { StartupValues } from './lib/startup-values';
 import { WrapperHandler } from './lib/wrapper-handler';
 import type { CharacteristicValue, HamLogger, HandlerConfig, HomebridgeHandler, WrapperConfig } from './lib/types';
@@ -251,12 +252,16 @@ class HamAdapter extends utils.Adapter {
             return;
         }
 
+        const configDir = join(this.dataDir, this.namespace.replace('.', '_'));
+        if (!this.config.useGlobalHomebridge && (await this.savePluginChanges(configDir, wrapperConfig))) {
+            return;
+        }
+
         await this.checkLocalMode(wrapperConfig);
         if (!(await this.installAllLibraries())) {
             return;
         }
 
-        const configDir = join(this.dataDir, this.namespace.replace('.', '_'));
         const handlerConfig: Omit<HandlerConfig, 'homebridgeConfigPath'> = {
             logger: usedLogger,
             timers: {
@@ -327,11 +332,46 @@ class HamAdapter extends utils.Adapter {
             });
         }
 
+        if (!this.config.useGlobalHomebridge) {
+            try {
+                rememberWrittenConfig(configDir);
+            } catch (err) {
+                this.log.warn(`Changes that plugins make to the configuration will be lost: ${errorToString(err)}`);
+            }
+        }
+
         await this.loadExistingAccessories();
 
         await this.subscribeStatesAsync('*');
 
         this.homebridgeHandler.start();
+    }
+
+    /** @returns true if the adapter must not continue (it will be restarted because of the config change) */
+    private async savePluginChanges(configDir: string, wrapperConfig: WrapperConfig): Promise<boolean> {
+        let merged: WrapperConfig | null;
+        try {
+            merged = mergePluginChanges(configDir, wrapperConfig);
+        } catch (err) {
+            // the text of a SyntaxError can contain a part of the file, e.g. a token
+            const reason = err instanceof SyntaxError ? 'config.json is no valid JSON' : errorToString(err);
+            this.log.warn(`Cannot check the configuration for changes of plugins: ${reason}`);
+            merged = null;
+        }
+        if (!merged) {
+            try {
+                forgetWrittenConfig(configDir);
+            } catch (err) {
+                this.log.warn(`Cannot remove the copy of the former configuration: ${errorToString(err)}`);
+            }
+            return false;
+        }
+        this.log.info('A plugin changed the Homebridge configuration, the changes are saved ... restarting ...');
+        await this.extendForeignObjectAsync(`system.adapter.${this.namespace}`, {
+            // a string, because extendForeignObject would merge the arrays of an object with the old ones
+            native: { wrapperConfig: JSON.stringify(merged, null, 2) },
+        });
+        return true;
     }
 
     private async installLibraries(): Promise<void> {

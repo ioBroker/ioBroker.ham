@@ -25,6 +25,7 @@ import frLang from './i18n/fr.json';
 import itLang from './i18n/it.json';
 import esLang from './i18n/es.json';
 import plLang from './i18n/pl.json';
+import ukLang from './i18n/uk.json';
 import zhCnLang from './i18n/zh-cn.json';
 
 export default class App extends GenericApp<GenericAppProps, GenericAppState> {
@@ -46,6 +47,7 @@ export default class App extends GenericApp<GenericAppProps, GenericAppState> {
                 it: itLang,
                 es: esLang,
                 pl: plLang,
+                uk: ukLang,
                 'zh-cn': zhCnLang,
             },
             // @ts-expect-error AdminConnection is accepted by GenericApp

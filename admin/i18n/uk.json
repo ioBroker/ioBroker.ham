@@ -1,0 +1,20 @@
+{
+    "Main settings": "Основні налаштування",
+    "Homebridge adapter mode": "Режим адаптера Homebridge",
+    "Wrapper Mode (just run Homebridge plugins in ioBroker, no bridge advertised)": "Режим Wrapper (лише запуск плагінів Homebridge в ioBroker, міст не публікується)",
+    "Global Mode (start an existing compatible Homebridge service installed globally on your system)": "Глобальний режим (запуск наявного сумісного сервісу Homebridge, встановленого глобально у вашій системі)",
+    "Local Mode (install a local Homebridge in ioBroker as a bridge)": "Локальний режим (встановлення локального Homebridge в ioBroker як моста)",
+    "Use insecure Homebridge mode": "Використовувати незахищений режим Homebridge",
+    "Global Homebridge path": "Шлях до глобального Homebridge",
+    "Global Homebridge config directory path": "Шлях до каталогу конфігурації глобального Homebridge",
+    "Check out the new Admin-tab \"Homebridge\" (needs to be activated manually) for a more convenient way to install Homebridge plugins and configure them (Beta).": "Спробуйте нову вкладку \"Homebridge\" в Admin (її потрібно активувати вручну), щоб зручніше встановлювати та налаштовувати плагіни Homebridge (бета).",
+    "Additional NPM modules": "Додаткові модулі NPM",
+    "Update Homebridge plugins from NPM on next start": "Оновити плагіни Homebridge з NPM під час наступного запуску",
+    "Value polling interval (sec)": "Інтервал опитування значень (с)",
+    "Homebridge command line parameters": "Параметри командного рядка Homebridge",
+    "Enable the Homebridge Debug Logging": "Увімкнути журнал налагодження Homebridge",
+    "Ignore Accessory-Information services": "Ігнорувати сервіси Accessory-Information",
+    "Configuration file": "Файл конфігурації",
+    "Wrapper configuration": "Конфігурація режиму Wrapper",
+    "Configuration of the Homebridge plugins (config.json), not used in global mode": "Конфігурація плагінів Homebridge (config.json), не використовується в глобальному режимі"
+}

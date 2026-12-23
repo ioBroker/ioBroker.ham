@@ -1,6 +1,6 @@
 'use strict';
 
-const { writeFileSync } = require('node:fs');
+const { readFileSync, writeFileSync } = require('node:fs');
 const { setTimeout: delay } = require('node:timers/promises');
 
 /**
@@ -46,6 +46,7 @@ const ALTITUDE_UUID = 'A8AF30E7-5C8E-43BF-BB21-3C1343229260';
  * - publishes an external accessory (like cameras or TVs, they are not part of the bridge)
  * - registers a dynamic accessory with a custom characteristic, whose value is only pushed and never read;
  *   from the second start on Homebridge restores the accessory from its cache
+ * - renews its `token` in the config.json of Homebridge like homebridge-ring
  * - does asynchronous work at shutdown: it writes the file `shutdownFile` of its config
  */
 class HamTestPlatform {
@@ -53,6 +54,11 @@ class HamTestPlatform {
         const { Service, Characteristic, Categories, Formats, Perms, uuid } = api.hap;
         let pushTimer;
         api.on('didFinishLaunching', () => {
+            if (config.token) {
+                const file = api.user.configPath();
+                writeFileSync(file, readFileSync(file, 'utf8').replace(config.token, 'new-token'));
+            }
+
             const accessory = new api.platformAccessory(
                 config.name,
                 uuid.generate(`ham-test-${config.name}`),
