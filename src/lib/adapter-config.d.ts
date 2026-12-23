@@ -27,11 +27,11 @@ declare global {
             characteristicPollingInterval: number | string;
             /**
              * Wrapper configuration / config.json of the local Homebridge.
-             * The JsonConfig editor stores it as JSON string, older versions and the React tab as object.
-             * main.ts converts it to an object at start.
+             * The JsonConfig editor stores it as JSON string, instances created before have an object.
+             * The React tab keeps the format it finds. Read it with parseWrapperConfig().
              */
             wrapperConfig: WrapperConfig | string;
-            /** Reinstall all plugins on next start; reset by the adapter afterwards */
+            /** Reinstall all plugins on next start; reset by the adapter afterwards if `libraries` is not empty */
             updateLibraries: boolean;
             /** Additional Homebridge command line parameters (e.g. -D) */
             virtualCommandLine: string;

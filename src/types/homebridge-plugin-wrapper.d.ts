@@ -24,12 +24,14 @@ declare module 'homebridge-plugin-wrapper' {
      * Runs Homebridge plugins without a published bridge.
      *
      * Events: `addAccessory`, `updateAccessory`, `addExternalAccessory`, `removeAccessory` (accessory),
-     * `characteristic-value-change` / `characteristic-value-update` ({ accessory, service, characteristic, oldValue, newValue })
+     * `characteristic-value-change` / `characteristic-value-update` ({ accessory, service, characteristic, oldValue, newValue }),
+     * `error` (Homebridge cannot be started; without a listener Node.js throws the error)
      */
     export class Wrapper extends EventEmitter {
         public constructor(config: WrapperOptions);
         public init(): void;
-        public finish(): void;
+        /** Resolves when the shutdown is complete. Homebridge waits at most 2 seconds for the accessories to leave the network. */
+        public finish(): Promise<void>;
         public pollAccessoryService(
             accessory: object,
             serviceOrNameOrUUID: object | string,

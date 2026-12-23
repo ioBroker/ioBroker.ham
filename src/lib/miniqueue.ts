@@ -1,4 +1,5 @@
-import type { AdapterTimers } from './types';
+import type { AdapterTimers, HamLogger } from './types';
+import { errorToString } from './utils';
 
 interface QueueEntry {
     id: string;
@@ -9,14 +10,23 @@ interface QueueEntry {
 
 /**
  * Serializes the processing of accessories. A newer job for the same accessory invalidates
- * the not yet started older ones. The first job of a run is preceded by a 1 s wait.
+ * the not yet started older ones. The first job of a run is preceded by a 1 s wait. A failed job is logged and does not
+ * stop the following ones.
  */
 export class MiniQueue {
     private readonly queueEntries: QueueEntry[] = [];
 
-    public constructor(private readonly timers: AdapterTimers) {}
+    private stopped = false;
+
+    public constructor(
+        private readonly timers: AdapterTimers,
+        private readonly logger: Pick<HamLogger, 'warn'>,
+    ) {}
 
     public addToQueue(id: string, func: () => Promise<void> | void): void {
+        if (this.stopped) {
+            return;
+        }
         this.invalidIdFromQueue(id);
         this.queueEntries.push({
             id,
@@ -40,7 +50,9 @@ export class MiniQueue {
         entriesToInvalidate.forEach(e => (e.invalidated = true));
     }
 
-    public invalidAllInQueue(): void {
+    /** Drops all jobs that are not started and accepts no new ones */
+    public stop(): void {
+        this.stopped = true;
         this.queueEntries.forEach(e => (e.invalidated = true));
     }
 
@@ -57,7 +69,11 @@ export class MiniQueue {
             return this.queueProcessor();
         }
         queueEntry.started = true;
-        await queueEntry.func();
+        try {
+            await queueEntry.func();
+        } catch (err) {
+            this.logger.warn(`Error while processing accessory ${queueEntry.id}: ${errorToString(err)}`);
+        }
         this.queueEntries.shift();
         return this.queueProcessor();
     }

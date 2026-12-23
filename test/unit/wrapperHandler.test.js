@@ -151,11 +151,70 @@ describe('WrapperHandler', () => {
     it('sets the value of a writable characteristic and polls the service', async () => {
         const { handler, wrapper, lamp } = await startWithLamp();
         const result = await setValue(handler, 'Lamp.Lamp.On', true);
-        assert.deepStrictEqual(result, { err: null, val: true });
+        assert.deepStrictEqual(result, { err: null, val: undefined });
         assert.deepStrictEqual(lamp.services[1].characteristics[0].setValues, [true]);
         await flush();
         assert.strictEqual(wrapper.polled.length, 1);
         assert.strictEqual(wrapper.polled[0].service, lamp.services[1]);
+    });
+
+    it('polls after a write only when the plugin has processed it', async () => {
+        const { handler, wrapper, lamp } = await startWithLamp();
+        const on = lamp.services[1].characteristics[0];
+        let finishWrite;
+        on.setting = new Promise(resolve => (finishWrite = resolve));
+        const written = setValue(handler, 'Lamp.Lamp.On', true);
+        await flush();
+        assert.strictEqual(wrapper.polled.length, 0);
+        finishWrite();
+        await written;
+        await flush();
+        assert.strictEqual(wrapper.polled.length, 1);
+    });
+
+    it('polls once after the last of several writes', async () => {
+        const { handler, wrapper, lamp } = await startWithLamp();
+        const on = lamp.services[1].characteristics[0];
+        const finish = [];
+        on.setting = new Promise(resolve => finish.push(resolve));
+        const first = setValue(handler, 'Lamp.Lamp.On', true);
+        on.setting = new Promise(resolve => finish.push(resolve));
+        const second = setValue(handler, 'Lamp.Lamp.On', false);
+        finish[0]();
+        await first;
+        await flush();
+        assert.strictEqual(wrapper.polled.length, 0);
+        finish[1]();
+        await second;
+        await flush();
+        assert.strictEqual(wrapper.polled.length, 1);
+    });
+
+    it('does not poll after a write if the handler ended or the accessory was removed or replaced', async () => {
+        const replaceLamp = async c => {
+            c.wrapper.emit('addAccessory', createLamp(HapTypes));
+            await waitFor(() => c.handler.knownAccessories[c.lamp.UUID] !== c.lamp);
+        };
+        for (const stop of [c => c.handler.end(), c => c.wrapper.emit('removeAccessory', c.lamp), replaceLamp]) {
+            const { handler, wrapper, lamp } = await startWithLamp();
+            const on = lamp.services[1].characteristics[0];
+            let finishWrite;
+            on.setting = new Promise(resolve => (finishWrite = resolve));
+            const written = setValue(handler, 'Lamp.Lamp.On', true);
+            await stop({ handler, wrapper, lamp });
+            finishWrite();
+            await written;
+            await flush();
+            assert.strictEqual(wrapper.polled.length, 0);
+        }
+    });
+
+    it('polls the real value after a failed write', async () => {
+        const { handler, wrapper, lamp } = await startWithLamp();
+        lamp.services[1].characteristics[0].setting = Promise.reject(-70402);
+        assert.strictEqual((await setValue(handler, 'Lamp.Lamp.On', true)).err, -70402);
+        await flush();
+        assert.strictEqual(wrapper.polled.length, 1);
     });
 
     it('does not set read-only characteristics', async () => {
@@ -192,7 +251,38 @@ describe('WrapperHandler', () => {
         assert.deepStrictEqual(calls.updateDev, []);
     });
 
-    it('end() without init does not throw (unload before ready)', () => {
-        assert.doesNotThrow(() => new WrapperHandler().end());
+    it('end() resolves when the wrapper has finished and finishes it only once', async () => {
+        const { handler, wrapper } = await startWithLamp();
+        let finish;
+        wrapper.finishing = new Promise(resolve => (finish = resolve));
+        let ended = false;
+        const first = handler.end().then(() => (ended = true));
+        const second = handler.end();
+        await flush();
+        assert.strictEqual(ended, false);
+        finish();
+        await Promise.all([first, second]);
+        assert.strictEqual(wrapper.finishCalls, 1);
+    });
+
+    it('does not start after end()', async () => {
+        const { config } = createHandlerConfig();
+        const handler = new WrapperHandler();
+        handler.init(config);
+        await handler.end();
+        handler.start();
+        assert.ok(!FakeWrapper.last.initialized);
+    });
+
+    it('end() without init does not throw (unload before ready)', async () => {
+        await new WrapperHandler().end();
+    });
+
+    it('reports that Homebridge cannot start', () => {
+        const { config, calls } = createHandlerConfig();
+        new WrapperHandler().init(config);
+        const err = new Error('port in use');
+        FakeWrapper.last.emit('error', err);
+        assert.deepStrictEqual(calls.startFailed, [err]);
     });
 });

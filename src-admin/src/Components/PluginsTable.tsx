@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useState } from 'react';
 
 import {
+    Alert,
     Box,
     Chip,
     FormControl,
@@ -46,6 +47,7 @@ import {
     findInstalled,
     getInstalledPackages,
     getInstalledVersions,
+    isUpdateOrInstallPossible,
     npmPage,
     searchPlugins,
     splitLibraries,
@@ -90,11 +92,11 @@ export default function PluginsTable({
     const [openConfig, setOpenConfig] = useState<OpenConfig | null>(null);
     const [confirmDelete, setConfirmDelete] = useState<string | null>(null);
 
-    adapterConfig._tabCache ||= {};
-
     const libraries = adapterConfig.libraries || '';
     const installed = useMemo(() => splitLibraries(libraries), [libraries]);
     const isGlobalMode = adapterConfig.useGlobalHomebridge;
+    // nothing can be changed here in global mode or while the stored configuration is invalid
+    const isLocked = isGlobalMode || adapterConfig.wrapperConfigInvalid;
 
     useEffect(() => {
         void socket
@@ -104,7 +106,7 @@ export default function PluginsTable({
     }, [socket]);
 
     useEffect(() => {
-        if (isGlobalMode) {
+        if (isLocked) {
             return;
         }
         let cancelled = false;
@@ -143,7 +145,7 @@ export default function PluginsTable({
         return () => {
             cancelled = true;
         };
-    }, [search, page, rowsPerPage, installed, isGlobalMode]);
+    }, [search, page, rowsPerPage, installed, isLocked]);
 
     const executeSearch = (text: string): void => {
         setSearch(text.trim());
@@ -189,14 +191,13 @@ export default function PluginsTable({
         showToast(I18n.t('%s will be removed', moduleName));
         const [removed] = newInstalled.splice(index, 1);
         const change: Partial<HamNative> = { libraries: newInstalled.join(' ') };
-        try {
-            const tabCache = new TabCache(adapterConfig._tabCache!);
-            const { configList, configIndex } = tabCache.locateConfig(removed, adapterConfig.wrapperConfig);
-            configList.splice(configIndex, 1);
+        const tabCache = new TabCache(adapterConfig.tabCache);
+        if (tabCache.removeConfig(removed, adapterConfig.wrapperConfig)) {
             change.wrapperConfig = adapterConfig.wrapperConfig;
-        } catch (e) {
-            console.error(`Couldn't delete plugin from wrapperConfig: ${e}`);
+        } else {
+            console.error(`No configuration of ${removed} found in wrapperConfig`);
         }
+        change.tabCache = tabCache.data;
         onChange(change);
     };
 
@@ -207,10 +208,10 @@ export default function PluginsTable({
                 onChange({
                     wrapperConfig,
                     libraries: [...installed, openConfig.moduleName].join(' '),
-                    _tabCache: cache,
+                    tabCache: cache,
                 });
             } else {
-                onChange({ wrapperConfig, _tabCache: cache });
+                onChange({ wrapperConfig, tabCache: cache });
             }
         }
         setOpenConfig(null);
@@ -268,7 +269,7 @@ export default function PluginsTable({
                         size="small"
                         color="primary"
                         aria-label={I18n.t(row.installed ? 'Update' : 'Install')}
-                        disabled={!!row.installed && row.installed === row.package.version}
+                        disabled={!isUpdateOrInstallPossible(row)}
                         onClick={() => onUpdateOrInstallClicked(row)}
                     >
                         {row.installed ? <UpdateIcon fontSize="small" /> : <InstallIcon fontSize="small" />}
@@ -333,7 +334,7 @@ export default function PluginsTable({
                         </Select>
                     </FormControl>
                 ) : null}
-                {!isGlobalMode ? (
+                {!isLocked ? (
                     <TextField
                         size="small"
                         fullWidth
@@ -387,6 +388,8 @@ export default function PluginsTable({
                     </Typography>
                     <Typography variant="body1">{I18n.t('global_mode_note')}</Typography>
                 </Paper>
+            ) : adapterConfig.wrapperConfigInvalid ? (
+                <Alert severity="error">{I18n.t('invalid_config_note')}</Alert>
             ) : (
                 <Paper
                     variant="outlined"
@@ -470,7 +473,7 @@ export default function PluginsTable({
                     isNew={openConfig.isNew}
                     readme={openConfig.readme}
                     wrapperConfig={adapterConfig.wrapperConfig}
-                    cache={adapterConfig._tabCache}
+                    cache={adapterConfig.tabCache}
                     onClose={onDialogClose}
                 />
             ) : null}

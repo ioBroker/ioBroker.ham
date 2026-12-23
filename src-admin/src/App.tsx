@@ -53,13 +53,8 @@ export default class App extends GenericApp<GenericAppProps, GenericAppState> {
         super(props, extendedProps);
     }
 
-    /**
-     * The JsonConfig editor stores `wrapperConfig` as JSON string, older versions as object.
-     * This tab always works with an object.
-     */
     private getAdapterConfig(): HamNative {
         const native = this.state.native;
-        // parse only once per native object: the tab keeps its cache in the returned object
         if (this.parsedNative?.source !== native) {
             this.parsedNative = { source: native, config: parseNative(native) };
         }

@@ -1,12 +1,14 @@
 import { exec } from 'node:child_process';
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { setTimeout as sleep } from 'node:timers/promises';
 import * as utils from '@iobroker/adapter-core';
 import { GlobalHandler } from './lib/global-handler';
 import { WrapperHandler } from './lib/wrapper-handler';
 import type { CharacteristicValue, HamLogger, HandlerConfig, HomebridgeHandler, WrapperConfig } from './lib/types';
 import {
     completeStateCommon,
+    errorToString,
     getLibraryDir,
     isEmptyValue,
     isHomebridgeInstallNeeded,
@@ -15,7 +17,13 @@ import {
 } from './lib/utils';
 
 /** Homebridge version installed into the adapter directory in local mode */
-const INSTALL_LOCAL_HOMEBRIDGE_VERSION = '2.4.0';
+const INSTALL_LOCAL_HOMEBRIDGE_VERSION = '2.6.0';
+const INSTALL_ATTEMPTS = 3;
+/**
+ * Minimum time in ms the plugins have for asynchronous work at shutdown, because Homebridge does not wait for it.
+ * Must be below `common.stopTimeout`.
+ */
+const PLUGIN_SHUTDOWN_TIME = 1000;
 
 /** Root directory of the adapter. This file is compiled to build/main.js, plugins are installed one level up. */
 const ADAPTER_DIR = join(__dirname, '..');
@@ -26,30 +34,23 @@ interface LastRealStateValue {
     alreadySet: boolean;
 }
 
-type HamAdapterOptions = Partial<utils.AdapterOptions> & {
-    /** Stop the adapter 10 seconds after start (used by old tests) */
-    exitAfter?: boolean;
-};
-
 class HamAdapter extends utils.Adapter {
     private homebridgeHandler: HomebridgeHandler | null = null;
     private readonly npmLibrariesToInstall: string[] = [];
     private readonly initializedStateObjects: Record<string, boolean> = {};
     private readonly lastRealStateValue: Record<string, LastRealStateValue> = {};
     private readonly dataDir = utils.getAbsoluteDefaultDataDir();
-    private readonly exitAfter: boolean;
 
-    public constructor(options: HamAdapterOptions = {}) {
+    public constructor(options: Partial<utils.AdapterOptions> = {}) {
         super({ ...options, name: 'ham' });
-        this.exitAfter = !!options.exitAfter;
 
-        this.on('ready', () => this.onReady().catch(err => this.onException(err)));
+        this.on('ready', () => this.onReady().catch(err => this.onStartFailed(err)));
         this.on('stateChange', (id, state) => this.onStateChange(id, state));
         this.on('unload', callback => this.onUnload(callback));
 
-        process.on('SIGINT', () => this.homebridgeHandler?.end());
-        process.on('SIGTERM', () => this.homebridgeHandler?.end());
-        // Plugins tend to throw from their own callbacks. Intentionally keep the adapter running (as before).
+        process.on('SIGINT', () => void this.shutdownHomebridge());
+        process.on('SIGTERM', () => void this.shutdownHomebridge());
+        // js-controller stops the process after an uncaught exception, so Homebridge must be shut down too
         process.on('uncaughtException', err => this.onException(err));
 
         // Catch Homebridge Console Logging
@@ -64,19 +65,38 @@ class HamAdapter extends utils.Adapter {
     }
 
     private onException(err: unknown): void {
-        this.log?.warn(`Exception: ${String(err)}`);
-        this.homebridgeHandler?.end();
+        this.log?.warn(`Exception: ${errorToString(err)}`);
+        void this.shutdownHomebridge();
+    }
+
+    /** Stops the adapter with an error code, so js-controller restarts it */
+    private async onStartFailed(err: unknown): Promise<void> {
+        this.log.error(`Cannot start Homebridge: ${(err instanceof Error && err.stack) || errorToString(err)}`);
+        await this.shutdownHomebridge();
+        this.terminate('Homebridge cannot be started', utils.EXIT_CODES.UNCAUGHT_EXCEPTION);
+    }
+
+    /** Never rejects, may be called several times */
+    private async shutdownHomebridge(): Promise<void> {
+        if (!this.homebridgeHandler) {
+            return;
+        }
+        // The timers of the adapter cannot be used here: js-controller refuses them while the adapter stops
+        const pluginShutdown = sleep(PLUGIN_SHUTDOWN_TIME);
+        try {
+            await this.homebridgeHandler.end();
+        } catch (err) {
+            this.log.warn(`Error while shutting down Homebridge: ${errorToString(err)}`);
+        }
+        await pluginShutdown;
     }
 
     // is called when adapter shuts down - callback has to be called under any circumstances!
     private onUnload(callback: () => void): void {
-        try {
+        void this.shutdownHomebridge().then(() => {
             this.log.info('cleaned everything up...');
-            this.homebridgeHandler?.end();
             callback();
-        } catch {
-            callback();
-        }
+        });
     }
 
     // is called if a subscribed state changes
@@ -89,7 +109,9 @@ class HamAdapter extends utils.Adapter {
             this.log.debug(`Set value ${JSON.stringify(state.val)} for lookup id ${charId}`);
             void this.homebridgeHandler?.setValueForCharId(charId, state.val, (err, val) => {
                 if (err) {
-                    this.log.info(`Error setting value ${JSON.stringify(state.val)} for ${charId}: ${err as string}`);
+                    this.log.info(
+                        `Error setting value ${JSON.stringify(state.val)} for ${charId}: ${errorToString(err)}`,
+                    );
                 } else {
                     if (val === undefined) {
                         val = state.val;
@@ -199,34 +221,31 @@ class HamAdapter extends utils.Adapter {
         await this.setState(id, value, true);
     };
 
-    private async loadExistingAccessories(): Promise<boolean> {
-        let res: ioBroker.DeviceObject[] | undefined;
-        try {
-            res = await this.getDevicesAsync();
-        } catch (err) {
-            this.log.error(`Can not get all existing devices: ${err}`);
-            return false;
-        }
-        if (!res) {
-            this.log.error(`Can not get all existing devices: ${String(res)}`);
-            return false;
-        }
-        for (const device of res) {
-            const native = device.native as { UUID?: string; displayName?: string } | undefined;
-            if (native?.UUID) {
-                this.log.debug(`Remember existing Accessory ${native.displayName} with UUID ${native.UUID}`);
-                this.homebridgeHandler?.registerExistingAccessory(native.UUID, native.displayName as string);
+    private async loadExistingAccessories(): Promise<void> {
+        for (const device of await this.getDevicesAsync()) {
+            const uuid: unknown = device.native?.UUID;
+            const displayName: unknown = device.native?.displayName;
+            if (typeof uuid === 'string' && uuid) {
+                const name = typeof displayName === 'string' ? displayName : undefined;
+                this.log.debug(`Remember existing Accessory ${name} with UUID ${uuid}`);
+                this.homebridgeHandler?.registerExistingAccessory(uuid, name);
             }
         }
-        return true;
     }
 
-    /** The handlers always get the wrapper configuration as object (see parseWrapperConfig) */
+    /**
+     * Wrapper configuration as object, empty in global mode, which uses the config.json of the Homebridge installation.
+     *
+     * @returns null if the configuration is invalid
+     */
     private getWrapperConfig(): WrapperConfig | null {
+        if (this.config.useGlobalHomebridge) {
+            return {};
+        }
         try {
             return parseWrapperConfig(this.config.wrapperConfig);
         } catch (e) {
-            this.log.error(`Cannot parse the wrapper configuration (JSON): ${(e as Error).message}`);
+            this.log.error(`Cannot parse the wrapper configuration (JSON): ${errorToString(e)}`);
             return null;
         }
     }
@@ -249,11 +268,8 @@ class HamAdapter extends utils.Adapter {
         if (!wrapperConfig) {
             return;
         }
-        this.config.wrapperConfig = wrapperConfig;
 
-        if (!(await this.checkLocalMode(wrapperConfig))) {
-            return;
-        }
+        await this.checkLocalMode(wrapperConfig);
         if (!(await this.installAllLibraries())) {
             return;
         }
@@ -275,6 +291,7 @@ class HamAdapter extends utils.Adapter {
             insecureAccess: this.config.insecureAccess || false,
             debugModeEnabled: this.config.debugModeEnabled || false,
             forbiddenCharacters: this.FORBIDDEN_CHARS,
+            onStartFailed: err => void this.onStartFailed(err),
         };
 
         if (this.config.useGlobalHomebridge) {
@@ -302,13 +319,12 @@ class HamAdapter extends utils.Adapter {
                 if (!existsSync(configDir)) {
                     mkdirSync(configDir);
                 }
-                // some Plugins want to have config file
+                // Homebridge and some plugins read this file
                 writeFileSync(join(configDir, 'config.json'), JSON.stringify(wrapperConfig));
             } catch (err) {
-                this.log.error(
-                    `Error writing config file at ${join(configDir, 'config.json')}, but needed for local Mode to work! Exiting: ${err}`,
+                throw new Error(
+                    `Error writing config file at ${join(configDir, 'config.json')}, but needed for local Mode to work: ${errorToString(err)}`,
                 );
-                return;
             }
             this.homebridgeHandler = new GlobalHandler();
             await this.homebridgeHandler.init({
@@ -329,18 +345,11 @@ class HamAdapter extends utils.Adapter {
             });
         }
 
-        if (!(await this.loadExistingAccessories())) {
-            return;
-        }
+        await this.loadExistingAccessories();
 
-        // in this template all states changes inside the adapters namespace are subscribed
         await this.subscribeStatesAsync('*');
 
         this.homebridgeHandler.start();
-
-        if (this.exitAfter) {
-            this.setTimeout(() => void this.stop?.(), 10000);
-        }
     }
 
     private installNpm(npmLib: string): Promise<void> {
@@ -351,9 +360,6 @@ class HamAdapter extends utils.Adapter {
         const cmd = `npm install ${npmLib} --production  --loglevel error`;
         this.log.info(`${cmd} (System call)`);
 
-        // Install node modules as system call
-        // System call used for update of js-controller itself,
-        // because during installation npm packet will be deleted too, but some files must be loaded even during the install process.
         return new Promise(resolve => {
             const child = exec(cmd, {
                 cwd: ADAPTER_DIR,
@@ -363,40 +369,38 @@ class HamAdapter extends utils.Adapter {
             child.stdout?.on('data', (buf: Buffer | string) => this.log.info(buf.toString('utf8')));
             child.stderr?.on('data', (buf: Buffer | string) => this.log.info(buf.toString('utf8')));
 
-            child.on('exit', (code /* , signal */) => {
-                // exit code 1 is treated as success (as in the original code)
-                if (code && code !== 1) {
-                    this.log.error(`Cannot install ${npmLib}: ${code}`);
+            child.on('exit', (code, signal) => {
+                if (code !== 0) {
+                    this.log.error(`Cannot install ${npmLib}: ${code ?? signal}`);
                 }
-                // the result is checked by installNpmLibraryWithRetries
                 resolve();
             });
         });
     }
 
     /**
-     * Installs the library if it is missing (or always for URLs / updateLibraries / force). Throws after 3 failed attempts.
+     * Installs the library if it is missing (or always for URLs / updateLibraries / force) with up to 3 attempts. A failed
+     * installation from a URL and a failed update of an existing library are only logged and not repeated.
      *
      * @param npmLib npm package (with optional version) or URL
      * @param force install even if the package already exists (e.g. in another version)
+     * @throws {Error} if the library is still missing after the last attempt
      */
     private async installNpmLibraryWithRetries(npmLib: string, force = false): Promise<void> {
-        for (let counter = 3; ; counter--) {
-            if (counter === 0) {
-                throw new Error(`Library ${npmLib} not installed after 3 attempts`);
-            }
-            const libraryDir = getLibraryDir(npmLib);
-            const isUrl = npmLib.includes('://');
-            if (
-                (isUrl && counter === 3) ||
-                (!isUrl && !existsSync(join(ADAPTER_DIR, 'node_modules', libraryDir, 'package.json'))) ||
-                ((this.config.updateLibraries || force) && counter === 3)
-            ) {
-                await this.installNpm(npmLib);
-            } else {
+        const isUrl = npmLib.includes('://');
+        const packageJson = join(ADAPTER_DIR, 'node_modules', getLibraryDir(npmLib), 'package.json');
+        const isMissing = (): boolean => !isUrl && !existsSync(packageJson);
+
+        if (!isUrl && !force && !this.config.updateLibraries && !isMissing()) {
+            return;
+        }
+        for (let attempt = 1; attempt <= INSTALL_ATTEMPTS; attempt++) {
+            await this.installNpm(npmLib);
+            if (!isMissing()) {
                 return;
             }
         }
+        throw new Error(`Library ${npmLib} not installed after ${INSTALL_ATTEMPTS} attempts`);
     }
 
     private async installLibraries(): Promise<void> {
@@ -407,7 +411,7 @@ class HamAdapter extends utils.Adapter {
             try {
                 await this.installNpmLibraryWithRetries(lib);
             } catch (err) {
-                this.log.error(String(err));
+                this.log.error(errorToString(err));
             }
             this.npmLibrariesToInstall.shift();
         }
@@ -438,29 +442,43 @@ class HamAdapter extends utils.Adapter {
         return true;
     }
 
-    /** @returns false if the adapter cannot start in local mode */
-    private async checkLocalMode(wrapperConfig: WrapperConfig): Promise<boolean> {
+    /** @throws {Error} if Homebridge cannot be installed */
+    private async checkLocalMode(wrapperConfig: WrapperConfig): Promise<void> {
         if (!this.config.useLocalHomebridge) {
-            return true;
+            return;
         }
         const localConfigDir = join(this.dataDir, this.namespace.replace('.', '_'));
         if (existsSync(join(localConfigDir, 'config.json'))) {
             try {
-                const formerConfig = JSON.parse(readFileSync(join(localConfigDir, 'config.json'), 'utf8')) as
-                    WrapperConfig | undefined;
+                const formerConfig = parseWrapperConfig(readFileSync(join(localConfigDir, 'config.json'), 'utf8'));
                 if (
-                    formerConfig?.bridge?.username &&
-                    wrapperConfig?.bridge?.username &&
+                    formerConfig.bridge?.username &&
+                    wrapperConfig.bridge?.username &&
                     wrapperConfig.bridge.username !== formerConfig.bridge.username
                 ) {
                     this.log.info('remove homebridge cache directory because Bridge username changed!');
                     rmSync(localConfigDir, { recursive: true, force: true });
                 }
             } catch (err) {
-                this.log.error(`Error while checking former homebridge config: ${err}`);
+                this.log.error(`Error while checking former homebridge config: ${errorToString(err)}`);
             }
         }
 
+        if (this.isLocalHomebridgeOutdated() || this.config.updateLibraries) {
+            this.log.info(`Need to install/update homebridge@${INSTALL_LOCAL_HOMEBRIDGE_VERSION}`);
+            // force: an existing Homebridge in another version must be replaced
+            await this.installNpmLibraryWithRetries(`homebridge@${INSTALL_LOCAL_HOMEBRIDGE_VERSION}`, true);
+            if (this.isLocalHomebridgeOutdated()) {
+                this.log.warn(
+                    `homebridge@${INSTALL_LOCAL_HOMEBRIDGE_VERSION} could not be installed, the existing version is used`,
+                );
+            } else {
+                this.log.debug('Install/Update homebridge done');
+            }
+        }
+    }
+
+    private isLocalHomebridgeOutdated(): boolean {
         const homebridgePackage = join(ADAPTER_DIR, 'node_modules', 'homebridge', 'package.json');
         let packageJson: string | null = null;
         if (existsSync(homebridgePackage)) {
@@ -471,19 +489,7 @@ class HamAdapter extends utils.Adapter {
                 packageJson = '';
             }
         }
-
-        if (isHomebridgeInstallNeeded(packageJson, INSTALL_LOCAL_HOMEBRIDGE_VERSION) || this.config.updateLibraries) {
-            this.log.info(`Need to install/update homebridge@${INSTALL_LOCAL_HOMEBRIDGE_VERSION}`);
-            try {
-                // force: an existing Homebridge in another version must be replaced
-                await this.installNpmLibraryWithRetries(`homebridge@${INSTALL_LOCAL_HOMEBRIDGE_VERSION}`, true);
-            } catch (err) {
-                this.log.error(`Can not start in local Mode because Homebridge is not installed: ${err}`);
-                return false;
-            }
-            this.log.debug('Install/Update homebridge done');
-        }
-        return true;
+        return isHomebridgeInstallNeeded(packageJson, INSTALL_LOCAL_HOMEBRIDGE_VERSION);
     }
 }
 

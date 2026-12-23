@@ -131,6 +131,7 @@
     "readme": "https://github.com/ioBroker/ioBroker.ham/blob/master/README.md",
     "loglevel": "info",
     "mode": "daemon",
+    "stopTimeout": 5000,
     "type": "iot-systems",
     "connectionType": "local",
     "dataSource": "push",

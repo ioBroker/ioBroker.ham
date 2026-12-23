@@ -9,12 +9,12 @@ export interface PluginConfig {
 }
 
 export interface WrapperConfig {
-    platforms: PluginConfig[];
-    accessories: PluginConfig[];
+    platforms?: PluginConfig[];
+    accessories?: PluginConfig[];
     [key: string]: unknown;
 }
 
-/** Remembers which config section belongs to which npm module (stored in native._tabCache) */
+/** Remembers which config section belongs to which npm module (stored in native.tabCache) */
 export type TabCacheData = Record<string, { pluginType: PluginType; pluginAlias: string }>;
 
 /** The part of the instance config this tab works with (wrapperConfig already parsed) */
@@ -22,7 +22,10 @@ export interface HamNative {
     libraries: string;
     wrapperConfig: WrapperConfig;
     useGlobalHomebridge: boolean;
-    _tabCache?: TabCacheData;
+    /** The stored configuration is not usable, wrapperConfig is empty */
+    wrapperConfigInvalid: boolean;
+    /** Not `_tabCache` as in former versions: JsonConfig removes all attributes that begin with `_` when it saves */
+    tabCache: TabCacheData;
     [key: string]: unknown;
 }
 

@@ -3,7 +3,7 @@ import { dirname, join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { Mapper } from './mapper';
 import { MiniQueue } from './miniqueue';
-import { customStringify } from './utils';
+import { customStringify, errorToString, writeCharacteristic } from './utils';
 import type {
     CharacteristicValue,
     CharMapEntry,
@@ -14,6 +14,7 @@ import type {
     HapService,
     HomebridgeHandler,
     PlatformAccessory,
+    ServiceCharacteristicChange,
     SetValueCallback,
 } from './types';
 
@@ -43,7 +44,7 @@ interface HapModule {
 }
 
 interface InterceptedBridge extends HapBridge {
-    ___wrapperAccessoryLogic(accessory: HapAccessory, external?: boolean, isUpdate?: boolean): Promise<void>;
+    ___wrapperAccessoryLogic(accessory: HapAccessory, external?: boolean): Promise<void>;
     ___wrapperAccessoryRemoveLogic(accessory: HapAccessory): void;
     ___pollAccessory(accessory: HapAccessory, isUpdate?: boolean): Promise<void>;
     ___pollAccessoryService(
@@ -67,15 +68,15 @@ interface HomebridgeServer {
         bridge: InterceptedBridge;
         api: {
             on(
-                event: 'updatePlatformAccessories' | 'unregisterPlatformAccessories',
+                event: 'updatePlatformAccessories' | 'unregisterPlatformAccessories' | 'publishExternalAccessories',
                 listener: (accessories: PlatformAccessory[]) => void,
             ): unknown;
         };
-        handlePublishExternalAccessories(accessories: HapAccessory[]): Promise<void>;
         saveCachedPlatformAccessoriesOnDisk(): void;
     };
     start(): unknown;
-    teardown(): void;
+    /** Asynchronous since Homebridge 2 */
+    teardown(): void | Promise<void>;
 }
 
 interface HomebridgeServerModule {
@@ -124,11 +125,15 @@ function readCharacteristic(characteristic: HapCharacteristic): Promise<Characte
     if (characteristic.handleGetRequest) {
         return characteristic.handleGetRequest();
     }
-    return new Promise((resolve, reject) =>
-        characteristic.getValue!((err, value) =>
-            err ? reject(err instanceof Error ? err : new Error(err as string)) : resolve(value),
-        ),
-    );
+    return new Promise((resolve, reject) => {
+        if (!characteristic.getValue) {
+            reject(new Error(`Characteristic ${characteristic.displayName} cannot be read`));
+            return;
+        }
+        characteristic.getValue((err, value) =>
+            err ? reject(err instanceof Error ? err : new Error(errorToString(err))) : resolve(value),
+        );
+    });
 }
 
 /**
@@ -145,11 +150,17 @@ export class GlobalHandler implements HomebridgeHandler {
     private server: HomebridgeServer | null = null;
     private readonly charMap: Record<string, CharMapEntry> = {};
     private readonly characteristicPollingTimeouts: Record<string, ioBroker.Timeout | undefined> = {};
-    /** Per characteristic polling intervals (by displayName). Never filled, kept from the original implementation. */
+    /** Per characteristic polling intervals (by displayName). Never filled. */
     private readonly characteristicPollingList: Record<string, number> = {};
     private readonly characteristicValues: Record<string, { val: CharacteristicValue | undefined; ts: number }> = {};
     private readonly knownAccessories: Record<string, HapAccessory> = {};
+    private readonly changeListeners = new Map<HapAccessory, (data: ServiceCharacteristicChange) => void>();
+    /** Names of the external accessories by UUID as set by the plugin */
+    private readonly externalNames = new Map<string, string>();
+    /** The newest write per service, see setValueForCharId() */
+    private readonly latestWrites = new WeakMap<HapService, symbol>();
     private ended = false;
+    private shutdown: Promise<void> | null = null;
 
     private logger!: HamLogger;
     private config!: HandlerConfig;
@@ -159,7 +170,7 @@ export class GlobalHandler implements HomebridgeHandler {
     public async init(config: HandlerConfig): Promise<void> {
         this.config = config;
         this.logger = config.logger;
-        this.miniQueue = new MiniQueue(config.timers);
+        this.miniQueue = new MiniQueue(config.timers, config.logger);
         this.mapper = new Mapper(config.forbiddenCharacters);
 
         const homebridgeBasePath = config.homebridgeBasePath || '';
@@ -194,7 +205,7 @@ export class GlobalHandler implements HomebridgeHandler {
     }
 
     /**
-     * Finds the HAP-NodeJS of the Homebridge installation: `@homebridge/hap-nodejs` (Homebridge >= 1.8) or
+     * Finds the HAP-NodeJS of the Homebridge installation: `@homebridge/hap-nodejs` (Homebridge 2) or
      * `hap-nodejs` (older versions). It must be the same module instance that Homebridge uses.
      *
      * @param homebridgeBasePath directory of the Homebridge package
@@ -229,19 +240,12 @@ export class GlobalHandler implements HomebridgeHandler {
 
     private handleCharacteristicPolling(
         accessory: HapAccessory,
-        serviceOrNameOrUUID: HapService | string,
-        characteristicOrNameOrUUID: HapCharacteristic | string,
+        service: HapService,
+        characteristic: HapCharacteristic,
     ): void {
-        const service =
-            typeof serviceOrNameOrUUID === 'string'
-                ? accessory.services.find(s => s.displayName === serviceOrNameOrUUID || s.UUID === serviceOrNameOrUUID)!
-                : serviceOrNameOrUUID;
-        const characteristic =
-            typeof characteristicOrNameOrUUID === 'string'
-                ? service.characteristics.find(
-                      c => c.displayName === characteristicOrNameOrUUID || c.UUID === characteristicOrNameOrUUID,
-                  )!
-                : characteristicOrNameOrUUID;
+        if (this.ended || this.knownAccessories[accessory.UUID] !== accessory) {
+            return;
+        }
         let pollingInterval: number;
         if (this.characteristicPollingList && characteristic.displayName in this.characteristicPollingList) {
             pollingInterval = this.characteristicPollingList[characteristic.displayName];
@@ -261,14 +265,13 @@ export class GlobalHandler implements HomebridgeHandler {
                         s.displayName === service.displayName &&
                         s.subtype === service.subtype,
                 );
-                // currService is not checked in the original code either
-                const currCharacteristic = currService!.characteristics.find(
+                const currCharacteristic = currService?.characteristics.find(
                     c => c.UUID === characteristic.UUID && c.displayName === characteristic.displayName,
                 );
-                if (!currCharacteristic) {
+                if (!currService || !currCharacteristic) {
                     return;
                 }
-                void this.getAndPollCharacteristic(accessory, currService!, currCharacteristic, false);
+                void this.getAndPollCharacteristic(accessory, currService, currCharacteristic, false);
             }, pollingInterval);
         }
     }
@@ -346,10 +349,44 @@ export class GlobalHandler implements HomebridgeHandler {
             if (isReadable(char)) {
                 readCharacteristic(char).then(
                     value => this.handleCharValue(accessory, service, char, value),
-                    (err: unknown) => this.logger.warn(`Error while getting current value: ${err as string}`),
+                    (err: unknown) => this.logger.warn(`Error while getting current value: ${errorToString(err)}`),
                 );
                 this.handleCharacteristicPolling(accessory, service, char);
             }
+        }
+    }
+
+    /** Registers the listener for changed values once per accessory */
+    private watchAccessory(accessory: HapAccessory): void {
+        if (this.changeListeners.has(accessory)) {
+            return;
+        }
+        const listener = (data: ServiceCharacteristicChange): void => {
+            if (this.ended) {
+                return;
+            }
+            this.logger.debug(`Char change event: ${data.oldValue} --> ${data.newValue}`);
+            const key = this.pollingKey(accessory, data.service, data.characteristic);
+            const now = Date.now();
+            const lastValue = this.characteristicValues[key];
+            // Sometimes events are submitted twice, so we ignore them if they are submitted within 2 seconds with same value
+            if (lastValue && lastValue.val === data.newValue && lastValue.ts > now - 2000) {
+                return;
+            }
+            this.characteristicValues[key] = { val: data.newValue, ts: now };
+            this.handleCharValue(accessory, data.service, data.characteristic, data.newValue).catch((err: unknown) =>
+                this.logger.warn(`Error while processing a changed value: ${errorToString(err)}`),
+            );
+        };
+        this.changeListeners.set(accessory, listener);
+        accessory.on('service-characteristic-change', listener);
+    }
+
+    private unwatchAccessory(accessory: HapAccessory): void {
+        const listener = this.changeListeners.get(accessory);
+        if (listener) {
+            accessory.removeListener('service-characteristic-change', listener);
+            this.changeListeners.delete(accessory);
         }
     }
 
@@ -376,54 +413,37 @@ export class GlobalHandler implements HomebridgeHandler {
             }
 
             public publish(info: unknown, allowInsecureRequest?: boolean): unknown {
+                if (handler.ended) {
+                    // A running start cannot be cancelled: the bridge must not be published after the teardown
+                    return Promise.resolve();
+                }
                 logger.debug(`iobroker.ham Bridge publish ${customStringify(info)}`);
                 // Homebridge 2 expects the promise of HAP-NodeJS (`bridge.publish(...).catch(...)`)
                 return super.publish(info, allowInsecureRequest);
             }
 
-            public async ___wrapperAccessoryLogic(
-                accessory: HapAccessory,
-                external?: boolean,
-                isUpdate?: boolean,
-            ): Promise<void> {
+            public async ___wrapperAccessoryLogic(accessory: HapAccessory, external?: boolean): Promise<void> {
                 logger.debug(
                     `iobroker.ham Bridge addBridgedAccessory (ext=${external}) ${accessory.UUID}: ${accessory.displayName}`,
                 );
 
-                if (handler.knownAccessories[accessory.UUID]) {
+                const knownAccessory = handler.knownAccessories[accessory.UUID];
+                if (knownAccessory) {
                     logger.debug(`Accessory ${accessory.displayName} with ID ${accessory.UUID} already known`);
                     // We already know the accessory: remove all polling timeouts because they will be re-registered
                     handler.clearPollingOfAccessory(accessory);
-                    isUpdate = true;
+                    if (knownAccessory !== accessory) {
+                        handler.unwatchAccessory(knownAccessory);
+                    }
                 }
-
-                if (!isUpdate) {
-                    accessory.on('service-characteristic-change', async data => {
-                        logger.debug(`Char change event: ${data.oldValue} --> ${data.newValue}`);
-                        const key = handler.pollingKey(accessory, data.service, data.characteristic);
-                        const now = Date.now();
-                        if (
-                            handler.characteristicValues[key] &&
-                            handler.characteristicValues[key].val === data.newValue &&
-                            handler.characteristicValues[key].ts > now - 2000
-                        ) {
-                            // Sometimes events are submitted twice, so we ignore them if they are submitted within 2 seconds with same value
-                            return;
-                        }
-                        handler.characteristicValues[key] = {
-                            val: data.newValue,
-                            ts: now,
-                        };
-                        await handler.handleCharValue(accessory, data.service, data.characteristic, data.newValue);
-                    });
-                }
+                handler.watchAccessory(accessory);
 
                 handler.knownAccessories[accessory.UUID] = accessory;
 
                 // New device
                 const dev_id = accessory.UUID;
-                const dev_idname = handler.mapper.mapAccessoryUUID(dev_id, accessory.displayName);
-                const dev_name = accessory.displayName;
+                const dev_name = handler.externalNames.get(dev_id) ?? accessory.displayName;
+                const dev_idname = handler.mapper.mapAccessoryUUID(dev_id, dev_name);
                 const dev_cat = accessory.category;
 
                 await handler.config.updateDev(dev_idname, dev_name, dev_cat, dev_id);
@@ -458,9 +478,9 @@ export class GlobalHandler implements HomebridgeHandler {
             }
 
             public ___wrapperAccessoryRemoveLogic(accessory: HapAccessory): void {
-                // The original code had an additional check `!knownAccessories[UUID] === accessory` here that
-                // compared a boolean with an object and therefore never matched. It is left out.
-                if (handler.knownAccessories[accessory.UUID]) {
+                const knownAccessory = handler.knownAccessories[accessory.UUID];
+                if (knownAccessory) {
+                    handler.unwatchAccessory(knownAccessory);
                     logger.debug(`Delete Accessory ${accessory.displayName} with ID ${accessory.UUID}`);
                     handler.clearPollingOfAccessory(accessory);
                 }
@@ -539,13 +559,15 @@ export class GlobalHandler implements HomebridgeHandler {
         };
     }
 
-    public registerExistingAccessory(UUID: string, name: string): void {
+    public registerExistingAccessory(UUID: string, name?: string): void {
         this.mapper.mapAccessoryUUID(UUID, name);
     }
 
     public start(): void {
+        if (this.ended) {
+            return;
+        }
         if (!this.User || !this.hap || !this.hapStorage || !this.Server || !this.InterceptedBridge) {
-            // the original code crashed here with a TypeError, when HAP-NodeJS could not be found in init()
             throw new Error('Homebridge / HAP-NodeJS could not be loaded');
         }
 
@@ -587,7 +609,7 @@ export class GlobalHandler implements HomebridgeHandler {
                 }
 
                 this.miniQueue.addToQueue(accessory.UUID, () =>
-                    server.bridgeService.bridge.___wrapperAccessoryLogic(hapAccessory, false, true),
+                    server.bridgeService.bridge.___wrapperAccessoryLogic(hapAccessory),
                 );
             });
         });
@@ -606,30 +628,50 @@ export class GlobalHandler implements HomebridgeHandler {
             });
         });
 
-        // NOTE: Homebridge registers the bound original handler for "publishExternalAccessories" already in the
-        // BridgeService constructor, so this override is never called. It is kept as in the original code
-        // (which additionally called a misspelled `__wrapperAccessoryLogic` here).
-        const origHandlePublishExternalAccessories = server.bridgeService.handlePublishExternalAccessories;
-        server.bridgeService.handlePublishExternalAccessories = async (accessories: HapAccessory[]): Promise<void> => {
-            for (const accessory of accessories) {
-                void server.bridgeService.bridge.___wrapperAccessoryLogic(accessory, true);
+        server.bridgeService.api.on('publishExternalAccessories', accessories => {
+            if (!Array.isArray(accessories)) {
+                return;
             }
-            return origHandlePublishExternalAccessories.call(server.bridgeService, accessories);
-        };
+            accessories.forEach(accessory => {
+                const hapAccessory = accessory._associatedHAPAccessory;
+                if (!hapAccessory) {
+                    return;
+                }
+                // HAP-NodeJS appends an ID to the name when it publishes the accessory, the object IDs use the original name
+                if (!this.externalNames.has(hapAccessory.UUID)) {
+                    this.externalNames.set(hapAccessory.UUID, hapAccessory.displayName);
+                }
+                this.miniQueue.addToQueue(hapAccessory.UUID, () =>
+                    server.bridgeService.bridge.___wrapperAccessoryLogic(hapAccessory, true),
+                );
+            });
+        });
 
-        // Homebridge 2 starts asynchronously
-        Promise.resolve(server.start()).catch((err: unknown) =>
-            this.logger.warn(`Cannot start Homebridge: ${err as string}`),
-        );
+        Promise.resolve(server.start()).catch((err: unknown) => {
+            if (this.ended) {
+                this.logger.debug(`Homebridge start failed during the shutdown: ${errorToString(err)}`);
+            } else {
+                this.config.onStartFailed(err);
+            }
+        });
     }
 
-    public end(): void {
+    public end(): Promise<void> {
+        this.shutdown ??= this.shutdownHomebridge();
+        return this.shutdown;
+    }
+
+    private async shutdownHomebridge(): Promise<void> {
         this.ended = true;
-        this.miniQueue?.invalidAllInQueue();
+        this.miniQueue?.stop();
+        for (const accessory of Object.values(this.knownAccessories)) {
+            this.clearPollingOfAccessory(accessory);
+        }
         if (this.server) {
-            this.server.teardown();
+            const teardown = this.server.teardown();
             // Save cached accessories to persist storage.
             this.server.bridgeService?.saveCachedPlatformAccessoriesOnDisk();
+            await teardown;
         }
     }
 
@@ -654,8 +696,17 @@ export class GlobalHandler implements HomebridgeHandler {
                 callback?.(`Characteristic to set id ${id} not existing anymore`);
                 return;
             }
-            await characteristic.setValue(value, callback);
-            await this.server?.bridgeService.bridge.___pollAccessoryService(accessory, service);
+            const write = Symbol(id);
+            this.latestWrites.set(service, write);
+            await writeCharacteristic(characteristic, value, callback);
+            // While a newer write is running the plugin may still report the value before it
+            if (
+                !this.ended &&
+                this.latestWrites.get(service) === write &&
+                this.knownAccessories[accessory.UUID] === accessory
+            ) {
+                await this.server?.bridgeService.bridge.___pollAccessoryService(accessory, service);
+            }
         } else {
             this.logger.debug(`id ${id} not known`);
             callback?.(

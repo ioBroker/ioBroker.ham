@@ -21,7 +21,6 @@
         "target": "es2022",
         "sourceMap": true,
         "inlineSourceMap": false,
-        "useUnknownInCatchVariables": false,
         "types": ["@iobroker/types", "@types/node"]
     },
     "include": ["src/**/*.ts"],

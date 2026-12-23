@@ -49,6 +49,10 @@ export interface HapAccessory {
     category: number;
     services: HapService[];
     on(event: 'service-characteristic-change', listener: (data: ServiceCharacteristicChange) => void): unknown;
+    removeListener(
+        event: 'service-characteristic-change',
+        listener: (data: ServiceCharacteristicChange) => void,
+    ): unknown;
 }
 
 /** Homebridge PlatformAccessory, only used to get to the wrapped HAP accessory */
@@ -99,7 +103,7 @@ export interface CharMapEntry {
 export interface HandlerConfig {
     logger: HamLogger;
     timers: AdapterTimers;
-    /** Path of the Homebridge installation (global and local mode only), with trailing separator in global mode */
+    /** Path of the Homebridge installation (global and local mode only) */
     homebridgeBasePath?: string;
     homebridgeConfigPath: string;
     /** wrapper mode only */
@@ -124,12 +128,21 @@ export interface HandlerConfig {
     insecureAccess: boolean;
     debugModeEnabled: boolean;
     forbiddenCharacters: RegExp;
+    /** Called if Homebridge reports after `start()` returned that it cannot start. Not called after `end()`. */
+    onStartFailed(err: unknown): void;
 }
 
 export interface HomebridgeHandler {
     init(config: HandlerConfig): void | Promise<void>;
+    /** Starts Homebridge, does nothing after `end()`. Throws if that fails at once, later errors are reported with `onStartFailed` of the config. */
     start(): void;
-    end(): void;
+    /**
+     * Shuts Homebridge down. Every call returns the promise of the first one.
+     *
+     * Resolves when the teardown of Homebridge is done. Homebridge 2 waits up to 2 s until the accessories are off the
+     * network, Homebridge 1 does not. Neither waits for asynchronous work of the plugins.
+     */
+    end(): Promise<void>;
     setValueForCharId(id: string, value: CharacteristicValue, callback: SetValueCallback): Promise<void>;
-    registerExistingAccessory(UUID: string, name: string): void;
+    registerExistingAccessory(UUID: string, name?: string): void;
 }

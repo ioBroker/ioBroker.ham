@@ -102,18 +102,25 @@ Global Homebridge Config Directory Path:
 
 ### **WORK IN PROGRESS**
 - (ioBroker-Bot) Adapter requires js-controller >= 6.0.11 now.
-- (bluefox) BREAKING: Homebridge 2.4.0 (HAP-NodeJS 2.2.2) in wrapper and local mode. Plugins must be compatible with Homebridge 2 - check your plugins for updates! Plugins that are not maintained anymore (e.g. homebridge-sun-position) may stop working.
+- (Apollon77) BREAKING: Node.js 22 (>= 22.20), 24 or 26 is required
+- (bluefox/Apollon77) BREAKING: Homebridge 2.6.0 (HAP-NodeJS 2.4.0) in wrapper and local mode. Plugins must be compatible with Homebridge 2 - check your plugins for updates! Plugins that are not maintained anymore (e.g. homebridge-sun-position) may stop working.
 - (bluefox) Global mode supports Homebridge 2 installations (Homebridge 1 still works)
 - (bluefox) BREAKING: The adapter was refactored to TypeScript and the configuration dialog to JsonConfig. Admin >= 7.0.0 is required now.
 - (bluefox) The adapter must be compiled and can therefore no longer be installed directly from GitHub, only from npm.
 - (bluefox) The Homebridge tab was migrated to Vite, MUI 9 and the current ioBroker GUI components (Admin 8 look); plugins are searched directly in the npm registry
-- (bluefox) Fixed: a local Homebridge in another version is updated to the version of the adapter
+- (bluefox) Fixed: a local Homebridge in another version is updated to the Homebridge version the adapter requires
 - (bluefox) Fixed: the valid values of characteristics are written to `common.states`
 - (bluefox) Fixed: the option "Use insecure Homebridge mode" is used in global and local mode
+- (Apollon77) Wrapper mode: accessories of plugins with child bridge settings and external accessories (e.g. cameras) are available too
+- (Apollon77) Global and local mode: external accessories (e.g. cameras) are available too
+- (Apollon77) If Homebridge cannot start, the instance stops with an error and js-controller restarts it. Before, the instance stayed green without any function.
+- (Apollon77) When the instance stops, plugins get time to finish their work (e.g. to save data or to close connections)
+- (Apollon77) Fixed: a state does not jump back to the old value anymore after a write to a slow device
+- (Apollon77) Fixed: value changes are not lost anymore when a plugin updates an accessory directly after adding it (global and local mode)
+- (Apollon77) Fixed: an error in one accessory does not block all following accessories anymore (global and local mode)
+- (Apollon77) Homebridge tab: an existing configuration of a plugin is found in more cases, and the tab asks if it cannot find it
+- (Apollon77) Optimize value determination on accessory initialization
 - (bluefox) Fixed: separators at the beginning or end of the additional npm modules do not start an empty `npm install` anymore
-
-### __WORK IN PROGRESS__
-* (Apollon77) Optimize value determination on accessory initialization
 
 ### 5.3.1 (2022-09-28)
 * (bluefox) Updated GUI packages

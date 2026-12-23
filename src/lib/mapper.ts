@@ -35,10 +35,7 @@ const characteristicUnits: Record<string, string> = {
 
 /**
  * Maps HomeKit accessories, services and characteristics to ioBroker IDs and state definitions.
- *
- * The original JS version also contained a branch that loaded the HAP types from a global Homebridge
- * installation (`config.useGlobalHomebridge`), but that flag was never part of the config handed to the mapper,
- * so the types bundled with homebridge-plugin-wrapper were always used. This is kept.
+ * The HAP type UUIDs come from homebridge-plugin-wrapper in all modes.
  */
 export class Mapper {
     private readonly accessoryNameMap: Record<string, string> = {};
@@ -216,7 +213,7 @@ export class Mapper {
                     break;
                 case 'uint64':
                     common.min ??= 0;
-                    // not exactly representable as JS number, kept as in the original code
+                    // not exactly representable as JS number
                     // eslint-disable-next-line no-loss-of-precision
                     common.max ??= 18446744073709551615;
                     break;

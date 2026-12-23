@@ -21,8 +21,10 @@ class FakeWrapper extends EventEmitter {
     init() {
         this.initialized = true;
     }
-    finish() {
+    async finish() {
+        this.finishCalls = (this.finishCalls || 0) + 1;
         this.finished = true;
+        await this.finishing;
     }
     async pollAccessoryService(accessory, service) {
         this.polled.push({ accessory, service });
@@ -104,10 +106,18 @@ function createCharacteristic(options) {
             }
             return this.currentValue;
         },
+        /** Set to a promise to simulate a plugin that needs time to set the value */
+        setting: null,
+        // like HAP-NodeJS: returns at once and calls the callback when the set handler of the plugin has finished
         setValue(value, callback) {
             this.setValues.push(value);
-            this.currentValue = value;
-            callback && callback(null, value);
+            Promise.resolve(this.setting).then(
+                () => {
+                    this.currentValue = value;
+                    callback && callback(null);
+                },
+                err => callback && callback(err),
+            );
             return this;
         },
     };
@@ -145,6 +155,9 @@ function createAccessory(UUID, displayName, services, category = 1) {
         listenerCount: () => (listeners['service-characteristic-change'] || []).length,
         on(event, listener) {
             (listeners[event] ||= []).push(listener);
+        },
+        removeListener(event, listener) {
+            listeners[event] = (listeners[event] || []).filter(l => l !== listener);
         },
         emit(event, data) {
             (listeners[event] || []).forEach(l => l(data));
@@ -187,7 +200,7 @@ function createLamp(HapTypes, uuid = 'lamp-uuid', name = 'Lamp') {
 
 /** Handler config that records every call */
 function createHandlerConfig(overrides = {}) {
-    const calls = { updateDev: [], updateChannel: [], updateState: [], setState: [], log: [] };
+    const calls = { updateDev: [], updateChannel: [], updateState: [], setState: [], startFailed: [], log: [] };
     const log = level => message => calls.log.push({ level, message });
     const config = {
         logger: { info: log('info'), warn: log('warn'), debug: log('debug'), silly: log('silly') },
@@ -210,6 +223,9 @@ function createHandlerConfig(overrides = {}) {
         insecureAccess: false,
         debugModeEnabled: false,
         forbiddenCharacters: /[^._\-/ :!#$%&()+=@^{}|~\p{Ll}\p{Lu}\p{Nd}]+/gu,
+        onStartFailed: err => {
+            calls.startFailed.push(err);
+        },
         ...overrides,
     };
     return { config, calls };

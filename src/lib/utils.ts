@@ -1,6 +1,8 @@
-import type { CharacteristicValue, WrapperConfig } from './types';
+import { inspect } from 'node:util';
 
-/** JSON.stringify that drops circular references (HAP objects reference their parents) */
+import type { CharacteristicValue, HapCharacteristic, SetValueCallback, WrapperConfig } from './types';
+
+/** JSON.stringify that drops repeated objects, because HAP objects reference their parents */
 export function customStringify(v: unknown, _func?: unknown, intent?: number): string {
     const cache = new Map<object, boolean>();
     return JSON.stringify(
@@ -20,15 +22,50 @@ export function customStringify(v: unknown, _func?: unknown, intent?: number): s
     );
 }
 
-/**
- * The JsonConfig editor stores the wrapper configuration as JSON string, older admin versions and the
- * React tab as object. Returns always an object, throws if the string is no valid JSON.
- */
-export function parseWrapperConfig(wrapperConfig: WrapperConfig | string): WrapperConfig {
-    if (typeof wrapperConfig !== 'string') {
-        return wrapperConfig;
+/** Text of anything that can be thrown, e.g. an Error, a HAP status number or an object with circular references */
+export function errorToString(err: unknown): string {
+    if (err instanceof Error) {
+        return String(err);
     }
-    return JSON.parse(wrapperConfig || '{}') as WrapperConfig;
+    return typeof err === 'string' ? err : inspect(err);
+}
+
+/**
+ * Sets a value and resolves when the plugin has processed it, also if that failed. Until then the characteristic still
+ * has the old value.
+ */
+export function writeCharacteristic(
+    characteristic: HapCharacteristic,
+    value: CharacteristicValue,
+    callback?: SetValueCallback,
+): Promise<void> {
+    return new Promise(resolve => {
+        characteristic.setValue(value, (err, newValue) => {
+            resolve();
+            callback?.(err, newValue);
+        });
+    });
+}
+
+function isObject(value: unknown): value is Record<string, unknown> {
+    return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+
+/**
+ * `native.wrapperConfig` is a JSON string (JsonConfig editor) or an object (instances created before). A missing
+ * configuration is treated as empty.
+ *
+ * @throws {SyntaxError | TypeError} if the string is no valid JSON or the value is no object
+ */
+export function parseWrapperConfig(wrapperConfig: WrapperConfig | string | null | undefined): WrapperConfig {
+    if (!wrapperConfig) {
+        return {};
+    }
+    const config: unknown = typeof wrapperConfig === 'string' ? JSON.parse(wrapperConfig) : wrapperConfig;
+    if (!isObject(config)) {
+        throw new TypeError('The configuration must be a JSON object');
+    }
+    return config;
 }
 
 /** Splits `native.libraries` (separated by spaces, commas or semicolons) into the single npm modules */
@@ -56,13 +93,12 @@ export function isHomebridgeInstallNeeded(packageJson: string | null, wantedVers
     if (packageJson === null) {
         return true;
     }
-    let installedVersion: string;
     try {
-        installedVersion = (JSON.parse(packageJson) as { version: string }).version;
+        const content: unknown = JSON.parse(packageJson);
+        return !isObject(content) || content.version !== wantedVersion;
     } catch {
-        installedVersion = '0';
+        return true;
     }
-    return installedVersion !== wantedVersion;
 }
 
 /** Values that most likely mean "no value available yet" and are not written before the state object exists */

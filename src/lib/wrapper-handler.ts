@@ -1,7 +1,7 @@
 import { Wrapper as HomebridgeWrapper } from 'homebridge-plugin-wrapper';
 import { Mapper } from './mapper';
 import { MiniQueue } from './miniqueue';
-import { customStringify } from './utils';
+import { customStringify, writeCharacteristic } from './utils';
 import type {
     CharacteristicValue,
     CharMapEntry,
@@ -25,7 +25,10 @@ export class WrapperHandler implements HomebridgeHandler {
     private homebridgeWrapper: HomebridgeWrapper | null = null;
     private readonly charMap: Record<string, CharMapEntry> = {};
     private readonly knownAccessories: Record<string, HapAccessory> = {};
+    /** The newest write per service, see setValueForCharId() */
+    private readonly latestWrites = new WeakMap<HapService, symbol>();
     private ended = false;
+    private shutdown: Promise<void> | null = null;
 
     private logger!: HamLogger;
     private config!: HandlerConfig;
@@ -35,7 +38,7 @@ export class WrapperHandler implements HomebridgeHandler {
     public init(config: HandlerConfig): void {
         this.config = config;
         this.logger = config.logger;
-        this.miniQueue = new MiniQueue(config.timers);
+        this.miniQueue = new MiniQueue(config.timers, config.logger);
 
         this.mapper = new Mapper(config.forbiddenCharacters);
         const { timers: _timers, ...wrapperOptions } = config;
@@ -43,6 +46,8 @@ export class WrapperHandler implements HomebridgeHandler {
             ...wrapperOptions,
             wrapperConfig: config.wrapperConfig || {},
         });
+
+        this.homebridgeWrapper.on('error', (err: unknown) => config.onStartFailed(err));
 
         this.homebridgeWrapper.on('characteristic-value-change', async (data: CharacteristicChangeEvent) => {
             this.logger.info(`Char change event: ${data.oldValue} --> ${data.newValue}`);
@@ -156,18 +161,22 @@ export class WrapperHandler implements HomebridgeHandler {
         }
     }
 
-    public registerExistingAccessory(UUID: string, name: string): void {
+    public registerExistingAccessory(UUID: string, name?: string): void {
         this.mapper.mapAccessoryUUID(UUID, name);
     }
 
     public start(): void {
+        if (this.ended) {
+            return;
+        }
         this.homebridgeWrapper?.init();
     }
 
-    public end(): void {
+    public end(): Promise<void> {
         this.ended = true;
-        this.miniQueue?.invalidAllInQueue();
-        this.homebridgeWrapper?.finish();
+        this.miniQueue?.stop();
+        this.shutdown ??= this.homebridgeWrapper?.finish() ?? Promise.resolve();
+        return this.shutdown;
     }
 
     public async setValueForCharId(id: string, value: CharacteristicValue, callback: SetValueCallback): Promise<void> {
@@ -191,8 +200,17 @@ export class WrapperHandler implements HomebridgeHandler {
                 callback?.(`Characteristic to set id ${id} not existing anymore`);
                 return;
             }
-            await characteristic.setValue(value, callback);
-            void this.homebridgeWrapper?.pollAccessoryService(accessory, service);
+            const write = Symbol(id);
+            this.latestWrites.set(service, write);
+            await writeCharacteristic(characteristic, value, callback);
+            // While a newer write is running the plugin may still report the value before it
+            if (
+                !this.ended &&
+                this.latestWrites.get(service) === write &&
+                this.knownAccessories[accessory.UUID] === accessory
+            ) {
+                await this.homebridgeWrapper?.pollAccessoryService(accessory, service);
+            }
         } else {
             this.logger.debug(`id ${id} not known`);
             callback?.(

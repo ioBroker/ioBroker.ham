@@ -39,19 +39,19 @@ if (process.argv.includes('--0-clean')) {
     clean();
 } else if (process.argv.includes('--1-npm')) {
     npmInstall(`${__dirname}/src-admin`).catch((e: unknown) => {
-        console.error(`Cannot install npm: ${e as string}`);
+        console.error('Cannot install npm:', e);
         process.exit(1);
     });
 } else if (process.argv.includes('--2-build')) {
     build().catch((e: unknown) => {
-        console.error(`Cannot build react: ${e as string}`);
+        console.error('Cannot build react:', e);
         process.exit(1);
     });
 } else if (process.argv.includes('--3-copy')) {
     copyAllFiles();
 } else if (process.argv.includes('--4-patch')) {
     patch().catch((e: unknown) => {
-        console.error(`Cannot patch: ${e as string}`);
+        console.error('Cannot patch:', e);
         process.exit(1);
     });
 } else {
@@ -61,7 +61,7 @@ if (process.argv.includes('--0-clean')) {
         .then(() => copyAllFiles())
         .then(() => patch())
         .catch((e: unknown) => {
-            console.error(`Cannot build admin tab: ${e as string}`);
+            console.error('Cannot build admin tab:', e);
             process.exit(1);
         });
 }

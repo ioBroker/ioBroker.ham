@@ -56,6 +56,10 @@ export function getInstalledVersions(installed: string[]): Record<string, string
 export const findInstalled = (installed: string[], name: string): number =>
     installed.findIndex(m => m.startsWith(`${name}@`) || m === name);
 
+/** The latest version is unknown if the module could not be read from npm, and `name@?` cannot be installed */
+export const isUpdateOrInstallPossible = (row: PluginRow): boolean =>
+    row.package.version !== UNKNOWN_VERSION && row.installed !== row.package.version;
+
 /** Checks if all words of the search are in the name, the description or the keywords */
 export function matchesSearch(pkg: NpmPackage, search: string): boolean {
     const terms = search

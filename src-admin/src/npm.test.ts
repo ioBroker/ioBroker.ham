@@ -7,6 +7,7 @@ import {
     findInstalled,
     getInstalledPackages,
     getInstalledVersions,
+    isUpdateOrInstallPossible,
     matchesSearch,
     npmPage,
     searchPlugins,
@@ -192,5 +193,19 @@ describe('npm registry', () => {
                 links: { homepage: 'https://www.npmjs.com/package/homebridge-z' },
             },
         ]);
+    });
+});
+
+describe('isUpdateOrInstallPossible', () => {
+    it('allows installing and updating to another version', () => {
+        expect(isUpdateOrInstallPossible({ package: pkg('a') })).toBe(true);
+        expect(isUpdateOrInstallPossible({ package: pkg('a'), installed: '0.9.0' })).toBe(true);
+        expect(isUpdateOrInstallPossible({ package: pkg('a'), installed: UNKNOWN_VERSION })).toBe(true);
+    });
+
+    it('does not allow the installed or an unknown version', () => {
+        expect(isUpdateOrInstallPossible({ package: pkg('a'), installed: '1.0.0' })).toBe(false);
+        const unknown = pkg('a', { version: UNKNOWN_VERSION });
+        expect(isUpdateOrInstallPossible({ package: unknown, installed: '1.0.0' })).toBe(false);
     });
 });

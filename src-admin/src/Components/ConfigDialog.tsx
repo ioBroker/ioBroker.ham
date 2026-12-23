@@ -27,6 +27,7 @@ import {
     Typography,
 } from '@mui/material';
 import {
+    Add as AddIcon,
     Check as CheckIcon,
     Close as CloseIcon,
     Code as CodeIcon,
@@ -42,6 +43,7 @@ import 'ace-builds/src-noconflict/ext-language_tools';
 import { I18n, type ThemeType } from '@iobroker/gui-components';
 
 import { TabCache } from '../TabCache';
+import { parsePluginConfig, parsePluginSchema, withPluginAlias } from '../pluginConfig';
 import type { PluginConfig, PluginConfigSchema, PluginType, TabCacheData, WrapperConfig } from '../types';
 
 export interface ConfigDialogResult {
@@ -69,7 +71,7 @@ interface ConfigChoice {
 const SCHEMA_TIMEOUT = 10000;
 
 // list of all modules whose schema could not be fetched, so we don't fetch again from the remote server (only kept in memory)
-const skipFetchModules: string[] = [];
+const skipFetchModules = new Set<string>();
 
 const markdownComponents: Components = {
     a: ({ node: _node, ...props }) => (
@@ -94,7 +96,7 @@ export default function ConfigDialog({
     onClose,
     themeType,
 }: ConfigDialogProps): React.JSX.Element {
-    const tabCache = new TabCache(cache);
+    const [tabCache] = useState(() => new TabCache(cache));
     const [loading, setLoading] = useState(true);
     const [open, setOpen] = useState(false);
     const [title, setTitle] = useState(moduleName);
@@ -116,20 +118,21 @@ export default function ConfigDialog({
     const handleJsonChange = (newText: string): void => {
         let error: string | undefined;
         try {
-            const parsedConfig = JSON.parse(newText) as PluginConfig;
-            if (!parsedConfig.platform && !parsedConfig.accessory) {
-                throw new Error(`Either the "platform" or "accessory" property must be set`);
-            }
-            if (parsedConfig.platform && parsedConfig.accessory) {
-                throw new Error(`Only either the "platform" or "accessory" property may exist`);
-            }
-            setConfig(parsedConfig);
+            setConfig(parsePluginConfig(newText));
         } catch (err) {
-            error = (err as Error).message;
+            error = err instanceof Error ? err.message : String(err);
         }
         setText(newText);
         setInputError(error);
     };
+
+    const withSchemaAlias = (section: PluginConfig = {}): PluginConfig =>
+        configSchema
+            ? withPluginAlias(section, {
+                  ...configSchema,
+                  pluginAlias: tabCache.getNewAlias(moduleName, configSchema),
+              })
+            : section;
 
     /** Opens the dialog in JSON mode */
     const openAsText = (textConfig: unknown): void => {
@@ -142,48 +145,56 @@ export default function ConfigDialog({
         handleJsonChange(JSON.stringify(textConfig, null, 4));
     };
 
+    /** Opens a section in the form, without schema in JSON mode */
+    const openSection = (section: PluginConfig, schema: PluginConfigSchema | null): void => {
+        if (!schema) {
+            openAsText(section);
+            return;
+        }
+        setShowForm(true);
+        setTitle(schema.pluginAlias);
+        setConfig(section);
+        setOpen(true);
+        setLoading(false);
+    };
+
     useEffect(() => {
-        const load = async (): Promise<void> => {
+        const loadSchema = async (): Promise<PluginConfigSchema | null> => {
+            if (skipFetchModules.has(moduleName)) {
+                return null;
+            }
             try {
-                if (skipFetchModules.includes(moduleName)) {
-                    throw new Error('Previous error');
-                }
-                // without a timeout the dialog would wait forever if the CDN is not reachable
                 const response = await fetch(
                     `https://cdn.jsdelivr.net/npm/${encodeURI(moduleName)}/config.schema.json`,
                     { signal: AbortSignal.timeout(SCHEMA_TIMEOUT) },
                 );
-                const schema = (await response.json()) as PluginConfigSchema;
-                if (!schema.schema) {
-                    throw new Error('Invalid schema found');
-                }
-                tabCache.set(moduleName, schema.pluginAlias, schema.pluginType);
-                setConfigSchema(schema);
-                setShowForm(true);
-                setTitle(schema.pluginAlias || moduleName);
-                setConfig(isNew ? {} : tabCache.findConfig(moduleName, wrapperConfig));
-                setOpen(true);
-                setLoading(false);
+                return parsePluginSchema(await response.json());
             } catch (err) {
                 console.error(err);
-                if (!skipFetchModules.includes(moduleName)) {
-                    skipFetchModules.push(moduleName);
-                }
-                if (isNew) {
-                    openAsText({});
-                } else if (tabCache.exists(moduleName)) {
-                    openAsText(tabCache.findConfig(moduleName, wrapperConfig));
-                } else {
-                    // we don't know which config matches this plugin, let's ask the user
-                    const choice: ConfigChoice = {
-                        platforms: tabCache.findUnassigned('platform', wrapperConfig),
-                        accessories: tabCache.findUnassigned('accessory', wrapperConfig),
-                    };
-                    setConfigChoice(choice);
-                    setPreview(choice);
-                    setLoading(false);
-                }
+                skipFetchModules.add(moduleName);
+                return null;
             }
+        };
+        const load = async (): Promise<void> => {
+            const schema = await loadSchema();
+            setConfigSchema(schema);
+            const section = isNew ? {} : tabCache.resolveConfig(moduleName, wrapperConfig, schema);
+            if (section) {
+                openSection(section, schema);
+                return;
+            }
+            const choice: ConfigChoice = {
+                platforms: tabCache.findUnassigned('platform', wrapperConfig),
+                accessories: tabCache.findUnassigned('accessory', wrapperConfig),
+            };
+            if (!choice.platforms.length && !choice.accessories.length) {
+                openSection({}, schema);
+                return;
+            }
+            // we don't know which config matches this plugin, let's ask the user
+            setConfigChoice(choice);
+            setPreview(choice);
+            setLoading(false);
         };
         void load();
         // load the schema only once, when the dialog is opened
@@ -198,7 +209,7 @@ export default function ConfigDialog({
         const timer = setTimeout(() => {
             if (dialogContentRef.current?.querySelector('.unsupported-field')) {
                 console.error('Unsupported schema, switching to text mode');
-                openAsText(config || {});
+                openAsText(withSchemaAlias(config));
             }
         }, 0);
         return () => clearTimeout(timer);
@@ -229,7 +240,12 @@ export default function ConfigDialog({
         }
         tabCache.set(moduleName, selectedName, selectedType);
         setConfigChoice(null);
-        openAsText(preview);
+        openSection(tabCache.findConfig(moduleName, wrapperConfig) || {}, configSchema);
+    };
+
+    const handleCreateSection = (): void => {
+        setConfigChoice(null);
+        openSection({}, configSchema);
     };
 
     const handleDisplayMode = (value: string | null): void => {
@@ -238,7 +254,7 @@ export default function ConfigDialog({
             setShowForm(true);
         } else if (value === 'text') {
             setShowForm(false);
-            handleJsonChange(JSON.stringify(config, null, 4));
+            handleJsonChange(JSON.stringify(withSchemaAlias(config), null, 4));
         }
     };
 
@@ -257,25 +273,14 @@ export default function ConfigDialog({
 
         setOpen(false);
 
+        const newConfig = showForm ? withSchemaAlias(config) : parsePluginConfig(text);
         if (isNew) {
-            let newConfig: PluginConfig;
-            let type: PluginType;
-            if (showForm && configSchema) {
-                newConfig = { ...config, [configSchema.pluginType]: configSchema.pluginAlias };
-                type = configSchema.pluginType;
-            } else {
-                newConfig = JSON.parse(text) as PluginConfig;
-                // update the cache (as we now know the type)
-                type = TabCache.getType(newConfig);
-                tabCache.set(moduleName, newConfig[type] as string, type);
-            }
-            TabCache.getList(wrapperConfig, type).push(newConfig);
+            tabCache.addConfig(moduleName, wrapperConfig, newConfig);
         } else {
-            const { configList, configIndex } = tabCache.locateConfig(moduleName, wrapperConfig);
-            configList[configIndex] = config || (JSON.parse(text) as PluginConfig);
+            tabCache.updateConfig(moduleName, wrapperConfig, newConfig);
         }
 
-        onClose({ save: true, wrapperConfig, cache });
+        onClose({ save: true, wrapperConfig, cache: tabCache.data });
     };
 
     return (
@@ -291,7 +296,6 @@ export default function ConfigDialog({
                 maxWidth="md"
                 fullWidth
                 open={!!configChoice}
-                onClose={handleClose}
             >
                 <DialogTitle>{I18n.t('Select config for %s', moduleName)}</DialogTitle>
                 <DialogContent>
@@ -340,8 +344,8 @@ export default function ConfigDialog({
                                 >
                                     {(configChoice && selectedType
                                         ? configChoice[TabCache.getKind(selectedType)]
-                                              .map(c => c[selectedType] as string)
-                                              .filter(n => !!n)
+                                              .map(c => c[selectedType])
+                                              .filter((n): n is string => !!n)
                                         : []
                                     ).map(name => (
                                         <MenuItem
@@ -382,6 +386,14 @@ export default function ConfigDialog({
                     <Button
                         variant="contained"
                         color="grey"
+                        onClick={handleCreateSection}
+                        startIcon={<AddIcon />}
+                    >
+                        {I18n.t('New configuration')}
+                    </Button>
+                    <Button
+                        variant="contained"
+                        color="grey"
                         onClick={handleClose}
                         startIcon={<CloseIcon />}
                     >
@@ -394,7 +406,6 @@ export default function ConfigDialog({
                 fullWidth
                 maxWidth="md"
                 open={open}
-                onClose={handleClose}
             >
                 <DialogTitle sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
                     <Box sx={{ flex: 1 }}>{I18n.t('Configure %s', title)}</Box>

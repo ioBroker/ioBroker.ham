@@ -70,8 +70,9 @@ exports.HAPStorage = { setCustomStoragePath: p => { globalThis.__hamTest.hapStor
 `;
 
 /** Server stand-in, `hapImport` is the import of HAP-NodeJS of the respective module format */
-function serverClass(hapImport) {
-    return `class Server {
+function serverClass(hapImport, eventsImport) {
+    return `${eventsImport}
+class Server {
     constructor(options) {
         globalThis.__hamTest.serverOptions = options;
         globalThis.__hamTest.hap = hap;
@@ -79,8 +80,7 @@ function serverClass(hapImport) {
         this.serverStatus = 'pending';
         this.bridgeService = {
             bridge: new hap.Bridge('original', 'original'),
-            api: { on() {} },
-            handlePublishExternalAccessories: async () => {},
+            api: new EventEmitter(),
             saveCachedPlatformAccessoriesOnDisk: () => {
                 globalThis.__hamTest.saved = true;
             },
@@ -91,10 +91,12 @@ function serverClass(hapImport) {
         if (globalThis.__hamTest.failStart) {
             throw new Error('start failed');
         }
+        await globalThis.__hamTest.startingUp;
         globalThis.__hamTest.startedWith = this.bridgeService.bridge;
     }
-    teardown() {
-        globalThis.__hamTest.teardown = true;
+    async teardown() {
+        globalThis.__hamTest.teardown = (globalThis.__hamTest.teardown || 0) + 1;
+        await globalThis.__hamTest.tearingDown;
     }
 }
 ${hapImport}`;
@@ -113,7 +115,7 @@ const USER_CLASS = `class User {
 /** Homebridge 2 installed into node_modules (like the local mode): ESM in dist/, @homebridge/hap-nodejs next to it */
 function createHomebridge2(dir) {
     writeFiles(path.join(dir, 'node_modules'), {
-        'homebridge/package.json': { name: 'homebridge', version: '2.4.0', type: 'module' },
+        'homebridge/package.json': { name: 'homebridge', version: '2.6.0', type: 'module' },
         'homebridge/dist/user.js': `export ${USER_CLASS}
 `,
         'homebridge/dist/logger.js': `export class Logger {
@@ -123,8 +125,9 @@ function createHomebridge2(dir) {
 }
 `,
         'homebridge/dist/server.js': `import hap from '@homebridge/hap-nodejs';
-export ${serverClass('')}`,
-        '@homebridge/hap-nodejs/package.json': { name: '@homebridge/hap-nodejs', version: '2.2.2', main: 'dist/index.js' },
+${serverClass('', "import { EventEmitter } from 'node:events';")}
+export { Server };`,
+        '@homebridge/hap-nodejs/package.json': { name: '@homebridge/hap-nodejs', version: '2.4.0', main: 'dist/index.js' },
         '@homebridge/hap-nodejs/dist/index.js': hapIndex(true),
         '@homebridge/hap-nodejs/dist/lib/model/HAPStorage.js': HAP_STORAGE,
     });
@@ -144,7 +147,7 @@ exports.setDebugEnabled = enabled => {
 };
 `,
         'homebridge/lib/server.js': `'use strict';
-${serverClass("const hap = require('hap-nodejs');")}
+${serverClass("const hap = require('hap-nodejs');", "const { EventEmitter } = require('node:events');")}
 exports.Server = Server;
 `,
     };
@@ -168,10 +171,10 @@ function createHandler(overrides = {}) {
     handler.config = config;
     handler.logger = config.logger;
     handler.mapper = new Mapper(config.forbiddenCharacters);
-    handler.miniQueue = new MiniQueue(config.timers);
+    handler.miniQueue = new MiniQueue(config.timers, config.logger);
     const Bridge = handler.createInterceptedBridge(FakeBridge);
     const bridge = new Bridge('Test-Bridge', 'serial');
-    handler.server = { bridgeService: { bridge } };
+    handler.server = { bridgeService: { bridge, saveCachedPlatformAccessoriesOnDisk() {} }, teardown() {} };
     return { handler, bridge, calls, config };
 }
 
@@ -202,6 +205,13 @@ describe('GlobalHandler', () => {
             const { bridge } = createHandler();
             assert.strictEqual(bridge.publish({ username: 'AA' }, true), 'published', 'Homebridge 2 needs the promise');
             assert.deepStrictEqual(bridge.published, [{ info: { username: 'AA' }, allowInsecureRequest: true }]);
+        });
+
+        it('does not publish the bridge after end()', async () => {
+            const { handler, bridge } = createHandler();
+            await handler.end();
+            await bridge.publish({ username: 'AA' });
+            assert.deepStrictEqual(bridge.published, []);
         });
 
         it('calls the original addBridgedAccessory() and returns its result', () => {
@@ -333,16 +343,64 @@ describe('GlobalHandler', () => {
         it('registers the event listener only once per accessory', async () => {
             const { bridge, calls } = createHandler();
             const lamp = await addLamp(bridge, calls);
-            await bridge.___wrapperAccessoryLogic(lamp, false, true);
+            await bridge.___wrapperAccessoryLogic(lamp);
             await bridge.___wrapperAccessoryLogic(lamp);
             assert.strictEqual(lamp.listenerCount(), 1);
+        });
+
+        it('removes the event listener with the accessory and registers it again', async () => {
+            const { bridge, calls } = createHandler();
+            const lamp = await addLamp(bridge, calls);
+            bridge.___wrapperAccessoryRemoveLogic(lamp);
+            assert.strictEqual(lamp.listenerCount(), 0);
+            await addLamp(bridge, calls, lamp);
+            assert.strictEqual(lamp.listenerCount(), 1);
+        });
+
+        it('listens only to the newest accessory of a UUID', async () => {
+            const { bridge, calls } = createHandler();
+            const oldLamp = await addLamp(bridge, calls);
+            const newLamp = await addLamp(bridge, calls);
+            assert.strictEqual(oldLamp.listenerCount(), 0);
+            assert.strictEqual(newLamp.listenerCount(), 1);
+        });
+
+        it('logs an error while writing a changed value', async () => {
+            const { bridge, calls, config } = createHandler();
+            const lamp = await addLamp(bridge, calls);
+            config.setState = () => Promise.reject(new Error('no database'));
+            const service = lamp.services[1];
+            lamp.emit('service-characteristic-change', {
+                service,
+                characteristic: service.characteristics[0],
+                oldValue: false,
+                newValue: true,
+            });
+            await flush();
+            assert.ok(calls.log.some(l => l.level === 'warn' && /changed value: Error: no database/.test(l.message)));
+        });
+
+        it('ignores events after end()', async () => {
+            const { handler, bridge, calls } = createHandler();
+            const lamp = await addLamp(bridge, calls);
+            calls.setState.length = 0;
+            await handler.end();
+            const service = lamp.services[1];
+            lamp.emit('service-characteristic-change', {
+                service,
+                characteristic: service.characteristics[0],
+                oldValue: false,
+                newValue: true,
+            });
+            await flush();
+            assert.deepStrictEqual(calls.setState, []);
         });
     });
 
     describe('polling', () => {
-        async function startPolling() {
+        async function startPolling(overrides) {
             const timers = createManualTimers();
-            const ctx = createHandler({ timers, characteristicPollingInterval: 30000 });
+            const ctx = createHandler({ timers, characteristicPollingInterval: 30000, ...overrides });
             const lamp = createLamp(HapTypes);
             ctx.bridge.addBridgedAccessory(lamp);
             // 1 s start delay of the queue
@@ -375,9 +433,24 @@ describe('GlobalHandler', () => {
         });
 
         it('does not poll without interval', async () => {
-            const { bridge, calls, config } = createHandler();
-            await addLamp(bridge, calls);
-            assert.strictEqual(config.characteristicPollingInterval, 0);
+            const { timers } = await startPolling({ characteristicPollingInterval: 0 });
+            assert.strictEqual(timers.pending.length, 0);
+        });
+
+        it('stops polling a service that was removed from the accessory', async () => {
+            const { timers, lamp } = await startPolling();
+            lamp.services = [lamp.services[0]];
+            assert.doesNotThrow(() => timers.tick());
+            await flush();
+            assert.strictEqual(timers.pending.length, 1); // Manufacturer
+        });
+
+        it('stops polling a characteristic that was removed from the service', async () => {
+            const { timers, lamp } = await startPolling();
+            lamp.services[1].characteristics.pop();
+            assert.doesNotThrow(() => timers.tick());
+            await flush();
+            assert.strictEqual(timers.pending.length, 2); // Manufacturer and On
         });
 
         it('restarts the polling of an accessory that is added again', async () => {
@@ -385,6 +458,34 @@ describe('GlobalHandler', () => {
             await bridge.___wrapperAccessoryLogic(lamp);
             assert.strictEqual(timers.cleared.length, 3);
             assert.strictEqual(timers.pending.length, 3);
+        });
+
+        it('stops the polling at end(), also if a value is being read', async () => {
+            const { timers, handler } = await startPolling();
+            timers.tick();
+            await handler.end();
+            await flush();
+            assert.strictEqual(timers.pending.length, 0);
+        });
+
+        it('clears the scheduled polls and waiting jobs at end()', async () => {
+            const { timers, handler, bridge, calls } = await startPolling();
+            const count = calls.updateDev.length;
+            bridge.addBridgedAccessory(createLamp(HapTypes, 'other-uuid', 'Other'));
+            await handler.end();
+            timers.tick();
+            await flush();
+            assert.strictEqual(timers.pending.length, 0);
+            assert.strictEqual(timers.cleared.length >= 3, true);
+            assert.strictEqual(calls.updateDev.length, count);
+        });
+
+        it('does not poll again if the accessory was removed while a value was read', async () => {
+            const { timers, bridge, lamp } = await startPolling();
+            timers.tick();
+            bridge.___wrapperAccessoryRemoveLogic(lamp);
+            await flush();
+            assert.strictEqual(timers.pending.length, 0);
         });
 
         it('stops the polling of a removed accessory', async () => {
@@ -401,10 +502,77 @@ describe('GlobalHandler', () => {
             const brightness = lamp.services[1].characteristics[1];
             const getValueCalls = brightness.getValueCalls;
             const result = await setValue(handler, 'Lamp.Lamp.Brightness', 70);
-            assert.deepStrictEqual(result, { err: null, val: 70 });
+            assert.deepStrictEqual(result, { err: null, val: undefined });
             assert.deepStrictEqual(brightness.setValues, [70]);
             await flush();
             assert.ok(brightness.getValueCalls > getValueCalls, 'the service is polled after setting');
+        });
+
+        async function startForWrite() {
+            const { handler, bridge, calls } = createHandler();
+            const lamp = await addLamp(bridge, calls);
+            const brightness = lamp.services[1].characteristics[1];
+            const before = brightness.getValueCalls;
+            return { handler, bridge, lamp, polls: () => brightness.getValueCalls - before };
+        }
+
+        it('polls after a write only when the plugin has processed it', async () => {
+            const { handler, lamp, polls } = await startForWrite();
+            const on = lamp.services[1].characteristics[0];
+            let finishWrite;
+            on.setting = new Promise(resolve => (finishWrite = resolve));
+            const written = setValue(handler, 'Lamp.Lamp.On', true);
+            await flush();
+            assert.strictEqual(polls(), 0);
+            finishWrite();
+            await written;
+            await flush();
+            assert.strictEqual(polls(), 1);
+        });
+
+        it('polls once after the last of several writes', async () => {
+            const { handler, lamp, polls } = await startForWrite();
+            const on = lamp.services[1].characteristics[0];
+            const finish = [];
+            on.setting = new Promise(resolve => finish.push(resolve));
+            const first = setValue(handler, 'Lamp.Lamp.On', true);
+            on.setting = new Promise(resolve => finish.push(resolve));
+            const second = setValue(handler, 'Lamp.Lamp.On', false);
+            finish[0]();
+            await first;
+            await flush();
+            assert.strictEqual(polls(), 0);
+            finish[1]();
+            await second;
+            await flush();
+            assert.strictEqual(polls(), 1);
+        });
+
+        it('does not poll after a write if the handler ended or the accessory was removed or replaced', async () => {
+            for (const stop of [
+                c => c.handler.end(),
+                c => c.bridge.___wrapperAccessoryRemoveLogic(c.lamp),
+                c => c.bridge.___wrapperAccessoryLogic(createLamp(HapTypes)),
+            ]) {
+                const { handler, bridge, lamp, polls } = await startForWrite();
+                const on = lamp.services[1].characteristics[0];
+                let finishWrite;
+                on.setting = new Promise(resolve => (finishWrite = resolve));
+                const written = setValue(handler, 'Lamp.Lamp.On', true);
+                await stop({ handler, bridge, lamp });
+                finishWrite();
+                await written;
+                await flush();
+                assert.strictEqual(polls(), 0);
+            }
+        });
+
+        it('polls the real value after a failed write', async () => {
+            const { handler, lamp, polls } = await startForWrite();
+            lamp.services[1].characteristics[0].setting = Promise.reject(-70402);
+            assert.strictEqual((await setValue(handler, 'Lamp.Lamp.On', true)).err, -70402);
+            await flush();
+            assert.strictEqual(polls(), 1);
         });
 
         it('does not set read-only characteristics', async () => {
@@ -513,9 +681,17 @@ describe('GlobalHandler', () => {
             assert.strictEqual(typeof bridge.___wrapperAccessoryLogic, 'function', 'the bridge is intercepted');
             assert.strictEqual(bridge.displayName, 'HB2 Bridge');
             assert.strictEqual(bridge.serialNumber, 'uuid-HomeBridge');
-            handler.end();
-            assert.strictEqual(state.teardown, true);
+            let finishTeardown;
+            state.tearingDown = new Promise(resolve => (finishTeardown = resolve));
+            let ended = false;
+            const end = handler.end().then(() => (ended = true));
+            void handler.end();
+            await flush();
+            assert.strictEqual(state.teardown, 1);
             assert.strictEqual(state.saved, true);
+            assert.strictEqual(ended, false, 'end() waits for the teardown');
+            finishTeardown();
+            await end;
         });
 
         it('loads Homebridge 1 (CommonJS) and its hap-nodejs', async () => {
@@ -537,7 +713,7 @@ describe('GlobalHandler', () => {
             assert.strictEqual(typeof state.startedWith.___wrapperAccessoryLogic, 'function');
         });
 
-        it('logs an error of the asynchronous start', async () => {
+        async function initHomebridge2() {
             const { config, calls } = createHandlerConfig();
             const handler = new GlobalHandler();
             await handler.init({
@@ -545,10 +721,71 @@ describe('GlobalHandler', () => {
                 homebridgeBasePath: path.join(tmpDir, 'hb2', 'node_modules', 'homebridge'),
                 homebridgeConfigPath: path.join(tmpDir, 'config2'),
             });
+            return { handler, calls };
+        }
+
+        it('reports an error of the asynchronous start', async () => {
+            const { handler, calls } = await initHomebridge2();
             globalThis.__hamTest.failStart = true;
             handler.start();
             await flush();
-            assert.ok(calls.log.some(l => l.level === 'warn' && /Cannot start Homebridge: .*start failed/.test(l.message)));
+            assert.strictEqual(calls.startFailed.length, 1);
+            assert.match(String(calls.startFailed[0]), /start failed/);
+        });
+
+        it('does not report a failed start after end()', async () => {
+            const { handler, calls } = await initHomebridge2();
+            globalThis.__hamTest.failStart = true;
+            handler.start();
+            await handler.end();
+            await flush();
+            assert.deepStrictEqual(calls.startFailed, []);
+        });
+
+        it('does not start after end()', async () => {
+            const { handler } = await initHomebridge2();
+            await handler.end();
+            handler.start();
+            assert.strictEqual(handler.server, null);
+        });
+
+        it('tears Homebridge down at once if the start is still running', async () => {
+            const { handler } = await initHomebridge2();
+            const state = globalThis.__hamTest;
+            state.startingUp = new Promise(() => {});
+            handler.start();
+            await handler.end();
+            assert.strictEqual(state.teardown, 1);
+        });
+
+        it('registers the event listener if an update comes before the accessory was processed', async () => {
+            const { handler, calls } = await initHomebridge2();
+            handler.start();
+            const { bridge, api } = handler.server.bridgeService;
+            const lamp = createLamp(HapTypes);
+            bridge.addBridgedAccessory(lamp);
+            api.emit('updatePlatformAccessories', [{ UUID: lamp.UUID, _associatedHAPAccessory: lamp }]);
+            await waitFor(() => calls.setState.length >= 3);
+            assert.strictEqual(calls.updateDev.length, 1);
+            assert.strictEqual(lamp.listenerCount(), 1);
+        });
+
+        it('mirrors external accessories with the name set by the plugin', async () => {
+            const { handler, calls } = await initHomebridge2();
+            handler.start();
+            const { api } = handler.server.bridgeService;
+            const camera = createLamp(HapTypes, 'cam-uuid', 'Camera');
+            api.emit('publishExternalAccessories', [{ UUID: 'cam-uuid', _associatedHAPAccessory: camera }]);
+            // done by HAP-NodeJS when it publishes the accessory
+            camera.displayName = 'Camera 1A2B';
+            await waitFor(() => calls.setState.length >= 3);
+            await flush();
+            assert.deepStrictEqual(calls.updateDev, [['Camera', 'Camera', 5, 'cam-uuid']]);
+            assert.ok(calls.setState.every(s => s[0] === 'Camera'));
+            assert.strictEqual(camera.listenerCount(), 1);
+            api.emit('publishExternalAccessories', [{ UUID: 'cam-uuid', _associatedHAPAccessory: camera }]);
+            await waitFor(() => calls.updateDev.length === 2);
+            assert.strictEqual(calls.updateDev[1][1], 'Camera');
         });
 
         it('cannot start without HAP-NodeJS', async () => {
@@ -571,6 +808,6 @@ describe('GlobalHandler', () => {
     it('end() without start does not throw', () => {
         const { handler } = createHandler();
         handler.server = null;
-        assert.doesNotThrow(() => handler.end());
+        return handler.end();
     });
 });

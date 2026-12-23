@@ -5,6 +5,7 @@ const { requireBuild } = require('./helpers');
 
 const {
     customStringify,
+    errorToString,
     parseWrapperConfig,
     splitLibraries,
     getLibraryDir,
@@ -26,6 +27,22 @@ describe('utils', () => {
         });
     });
 
+    describe('errorToString', () => {
+        it('returns the text of errors, HAP status numbers and objects', () => {
+            assert.strictEqual(errorToString(new Error('failed')), 'Error: failed');
+            assert.strictEqual(errorToString(-70402), '-70402');
+            assert.strictEqual(errorToString('failed'), 'failed');
+            assert.strictEqual(errorToString({ code: 5 }), '{ code: 5 }');
+            assert.strictEqual(errorToString(null), 'null');
+        });
+
+        it('does not throw for circular references and BigInt', () => {
+            const err = { size: 5n };
+            err.self = err;
+            assert.match(errorToString(err), /size: 5n/);
+        });
+    });
+
     describe('parseWrapperConfig', () => {
         it('returns objects as they are', () => {
             const config = { platforms: [] };
@@ -42,8 +59,19 @@ describe('utils', () => {
             assert.deepStrictEqual(parseWrapperConfig(''), {});
         });
 
+        it('treats a missing configuration as empty config', () => {
+            assert.deepStrictEqual(parseWrapperConfig(null), {});
+            assert.deepStrictEqual(parseWrapperConfig(undefined), {});
+        });
+
         it('throws on invalid JSON', () => {
-            assert.throws(() => parseWrapperConfig('{ "platforms": '));
+            assert.throws(() => parseWrapperConfig('{ "platforms": '), SyntaxError);
+        });
+
+        it('throws if the JSON is no object', () => {
+            for (const json of ['null', '42', '[]']) {
+                assert.throws(() => parseWrapperConfig(json), TypeError);
+            }
         });
     });
 

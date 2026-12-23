@@ -2,7 +2,7 @@
 
 const assert = require('node:assert');
 const { execSync } = require('node:child_process');
-const { cpSync, mkdtempSync, readFileSync, rmSync, writeFileSync } = require('node:fs');
+const { cpSync, existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } = require('node:fs');
 const http = require('node:http');
 const os = require('node:os');
 const path = require('node:path');
@@ -19,6 +19,12 @@ const SWITCH_ID = 'ham.0.Switch-name-1.Switch-name-1.On';
 /** States of the accessory "Test" of the own test plugin (test/plugins/homebridge-ham-test) */
 const TEMPERATURE_ID = 'ham.0.Test.Test-Temperature.Current-Temperature';
 const TEST_SWITCH_ID = 'ham.0.Test.Test-Switch.On';
+/** State of the external accessory of the test plugin */
+const EXTERNAL_SWITCH_ID = 'ham.0.External.External-Switch.On';
+/** Written by the test plugin at the end of its asynchronous shutdown (relative to the working directory of the adapter) */
+const SHUTDOWN_FILE = '.ham-test-shutdown';
+/** Exit code UNCAUGHT_EXCEPTION, js-controller restarts the instance */
+const EXIT_CODE_RESTART = 6;
 /** Plugin of the tests, it is copied into node_modules instead of being installed from npm */
 const TEST_PLUGIN = 'homebridge-ham-test';
 const LIBRARIES = 'homebridge-http-webhooks';
@@ -122,6 +128,7 @@ function defineModeTests(suite, name, getNative, options) {
                 .listen(HTTP_DEVICE_PORT);
 
             harness = getHarness();
+            rmSync(path.join(harness.testAdapterDir, SHUTDOWN_FILE), { force: true });
             const native = await getNative(harness);
             if (!native.useGlobalHomebridge) {
                 installTestPlugin(harness.testAdapterDir);
@@ -136,7 +143,7 @@ function defineModeTests(suite, name, getNative, options) {
                 });
             }
             await harness.startAdapterAndWait();
-            await waitForStates(harness, [SWITCH_ID, TEMPERATURE_ID], 10 * 60_000);
+            await waitForStates(harness, [SWITCH_ID, TEMPERATURE_ID, EXTERNAL_SWITCH_ID], 10 * 60_000);
             // give Homebridge time to publish the initial values
             await delay(5000);
         });
@@ -173,6 +180,13 @@ function defineModeTests(suite, name, getNative, options) {
             const state = await harness.states.getStateAsync(TEST_SWITCH_ID);
             assert.strictEqual(state.val, true);
             assert.strictEqual(state.ack, true);
+        }).timeout(10000);
+
+        it('Mirrors external accessories', async () => {
+            const state = await harness.states.getStateAsync(EXTERNAL_SWITCH_ID);
+            assert.strictEqual(state.val, true);
+            const device = await harness.objects.getObjectAsync('ham.0.External');
+            assert.strictEqual(device.common.name, 'External');
         }).timeout(10000);
 
         it('Change from inside', async () => {
@@ -242,6 +256,12 @@ function defineModeTests(suite, name, getNative, options) {
                 assert.ok(after.val > before.val, `polled: ${before.val} -> ${after.val}`);
             }).timeout(50000);
         }
+
+        // must be the last test: it stops the adapter
+        it('Gives plugins time for asynchronous work at shutdown', async () => {
+            await harness.stopAdapter();
+            assert.ok(existsSync(path.join(harness.testAdapterDir, SHUTDOWN_FILE)));
+        }).timeout(10000);
     });
 }
 
@@ -321,7 +341,7 @@ tests.integration(path.join(__dirname, '..'), {
         );
 
         suite('Invalid wrapper configuration', getHarness => {
-            it('Logs the error and creates no objects instead of crashing', async function () {
+            it('Keeps running and creates no objects', async function () {
                 this.timeout(60000);
                 const harness = getHarness();
                 await setNative(harness, {
@@ -337,15 +357,42 @@ tests.integration(path.join(__dirname, '..'), {
             });
         });
 
-        // Homebridge 2 and, for existing installations, the last Homebridge 1
-        for (const homebridgeVersion of ['2.4.0', '1.11.4']) {
+        for (const [reason, native] of [
+            [
+                'wrapper mode with an invalid username',
+                { useGlobalHomebridge: false, wrapperConfig: { bridge: { username: 'invalid' }, platforms: [] } },
+            ],
+            [
+                'global mode without Homebridge',
+                { useGlobalHomebridge: true, globalHomebridgeBasePath: '/does/not/exist/', wrapperConfig: {} },
+            ],
+        ]) {
+            suite(`Homebridge cannot start: ${reason}`, getHarness => {
+                it('Stops with an error code, so that the instance is restarted', async function () {
+                    this.timeout(60000);
+                    const harness = getHarness();
+                    await setNative(harness, { useLocalHomebridge: false, libraries: '', ...native });
+                    await harness.startAdapterAndWait();
+                    for (let i = 0; i < 30 && !harness.didAdapterStop(); i++) {
+                        await delay(1000);
+                    }
+                    assert.strictEqual(harness.adapterExit, EXIT_CODE_RESTART);
+                });
+            });
+        }
+
+        // Homebridge 2 and, for existing installations, the last Homebridge 1 (its engines exclude Node.js 26)
+        const homebridge1Supported = Number(process.versions.node.split('.')[0]) < 26;
+        for (const homebridgeVersion of ['2.6.0', '1.11.4']) {
             defineModeTests(
-                suite,
+                homebridgeVersion.startsWith('1.') && !homebridge1Supported ? suite.skip : suite,
                 `Global mode (Homebridge ${homebridgeVersion})`,
                 harness => ({
                     useGlobalHomebridge: true,
                     useLocalHomebridge: false,
                     characteristicPollingInterval: 30,
+                    // global mode uses the config.json of the installation, so an invalid value must not matter
+                    wrapperConfig: '{ "platforms": [',
                     ...prepareGlobalHomebridge(harness, homebridgeVersion),
                 }),
                 { withAccessoryInfo: true, polling: true, duplicateNames: false },
