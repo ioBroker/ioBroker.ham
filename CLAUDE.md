@@ -44,6 +44,7 @@ There is deliberately **no `prepare` script** — `npm ci`/`npm install` does no
 | `src/lib/mapper.ts` | `Mapper` — HomeKit UUIDs/names → ioBroker IDs, roles, types, units |
 | `src/lib/miniqueue.ts` | `MiniQueue` — serializes accessory processing (one queue; a newer job invalidates the waiting one of the same UUID; a failed job is logged) |
 | `src/lib/npm-installer.ts` | `NpmInstaller` — installs missing, outdated (pinned version) or all npm modules; waits for a npm that still runs from a former start |
+| `src/lib/plugin-config-changes.ts` | takes over what plugins change in `config.json` (e.g. renewed tokens) into `native.wrapperConfig` at the next start; compares with `config.written.json` |
 | `src/lib/startup-values.ts` | `StartupValues` — values that arrive before the state object exists |
 | `src/lib/types.ts` | minimal shapes of HAP-NodeJS / Homebridge objects, handler interfaces |
 | `src/lib/adapter-config.d.ts` | augments `ioBroker.AdapterConfig` |
