@@ -18,6 +18,10 @@ npm run lint-admin                        # eslint of the tab
 cd src-admin && npm start                 # vite dev server on :3000 against the admin on :8081, open http://localhost:3000/?0
 npm run 0-clean / 1-npm / 2-build / 3-copy / 4-patch   # single steps of the tab build
 npm run watch                             # backend in watch mode
+npm run dev:setup                         # own ioBroker for tests in .dev-server/ (js-controller, admin, this adapter), once
+npm run dev:watch                         # start it (admin on http://127.0.0.1:8081), restart the adapter after changes in src/; start again after adding a file
+npm run dev:run                           # start it like a normal installation; start the instance ham.0 in the admin
+npm run dev:upload                        # full build and installation into it, needed after changes in io-package.json, and in src/ for dev:run; for the tab `npm run build` is enough
 npm run check                             # type check only (tsconfig.json, noEmit)
 npm run lint                              # eslint (@iobroker/eslint-config, flat config)
 npx eslint -c eslint.config.mjs --fix src # autofix + prettier formatting

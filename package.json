@@ -45,6 +45,7 @@
     "@alcalzone/release-script-plugin-license": "^5.2.2",
     "@iobroker/adapter-dev": "^2.0.0",
     "@iobroker/build-tools": "^3.0.3",
+    "@iobroker/dev-server": "^0.9.2",
     "@iobroker/eslint-config": "^2.3.4",
     "@iobroker/testing": "^6.3.6",
     "@iobroker/types": "^7.2.5",
@@ -65,7 +66,8 @@
     "check-admin": "tsc -p src-admin/tsconfig.json",
     "lint-admin": "cd src-admin && npm run lint",
     "build": "npm run build-backend && ts-node --project tsconfig.tasks.json tasks.ts && npm run check-admin",
-    "watch": "tsc -p tsconfig.build.json --watch",
+    "watch:ts": "tsc -p tsconfig.build.json --watch",
+    "watch": "npm run watch:ts",
     "check": "tsc -p tsconfig.json --noEmit",
     "check-tasks": "tsc -p tsconfig.tasks.json",
     "lint": "eslint -c eslint.config.mjs",
@@ -85,6 +87,11 @@
     "1-npm": "ts-node --project tsconfig.tasks.json tasks.ts --1-npm",
     "2-build": "ts-node --project tsconfig.tasks.json tasks.ts --2-build",
     "3-copy": "ts-node --project tsconfig.tasks.json tasks.ts --3-copy",
-    "4-patch": "ts-node --project tsconfig.tasks.json tasks.ts --4-patch"
+    "4-patch": "ts-node --project tsconfig.tasks.json tasks.ts --4-patch",
+    "dev-server": "dev-server",
+    "dev:setup": "dev-server setup",
+    "dev:run": "dev-server run",
+    "dev:watch": "dev-server watch --doNotWatch node_modules --doNotWatch package.json --doNotWatch package-lock.json",
+    "dev:upload": "dev-server upload"
   }
 }
