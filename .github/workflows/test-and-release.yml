@@ -3,12 +3,12 @@
 
 name: Test and Release
 
-# Run this job on all pushes and pull requests
+# Run this job on pushes to master and on pull requests
 # as well as tags with a semantic version
 on:
   push:
     branches:
-      - '*'
+      - 'master'
     tags:
       # normal versions
       - "v?[0-9]+.[0-9]+.[0-9]+"
