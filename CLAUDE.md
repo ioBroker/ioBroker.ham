@@ -99,4 +99,4 @@ The JsonConfig `jsonEditor` stores `native.wrapperConfig` as **JSON string**, in
 
 ## Release flow
 
-Changelog lives in `README.md` under the `### **WORK IN PROGRESS**` placeholder; `release-script` (config in `.releaseconfig.json`, runs `npm run build` before commit) moves it into `io-package.json` `common.news`. CI (`.github/workflows/test-and-release.yml`) uses `ioBroker/testing-action-check@v2` (type check, lint, package tests), `ioBroker/testing-action-adapter@v1` (Node 22/24/26 × Linux/Windows/macOS) and `ioBroker/testing-action-deploy@v1` on version tags.
+Changelog lives in `README.md` under the `### **WORK IN PROGRESS**` placeholder; `release-script` (config in `.releaseconfig.json`, runs `npm run build` before commit) moves it into `io-package.json` `common.news`. CI (`.github/workflows/test-and-release.yml`) uses `ioBroker/testing-action-check@v2` (type check, lint, package tests), `ioBroker/testing-action-adapter@v1` (Node 22/24/26 × Linux/Windows) and `ioBroker/testing-action-deploy@v1` on version tags.
