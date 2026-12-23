@@ -28,8 +28,8 @@ jobs:
         with:
           node-version: 24.x
           type-checking: true
-          # backend and admin tab (the tab has its own dependencies in src-admin)
-          type-checking-command: 'npm run check && cd src-admin && npm ci && cd .. && npm run check-admin'
+          # backend and admin tab (the tab has its own dependencies in src-admin), the build checks the types of the tab
+          type-checking-command: 'npm run check && cd src-admin && npm ci && cd .. && npm run build'
           lint: true
           lint-command: 'npm run lint && npm run lint-admin'
           test-command: 'npm run test:package && npm run test-admin'
@@ -52,7 +52,7 @@ jobs:
           node-version: ${{ matrix.node-version }}
           os: ${{ matrix.os }}
           build: true
-          # the React tab (admin/tab_m.html) is committed, only the backend has to be compiled
+          # the tests do not use the React tab, check-and-lint builds it
           build-command: 'npm run build-backend'
 
   # Deploys the final package to NPM
@@ -77,5 +77,5 @@ jobs:
         with:
           node-version: '24.x'
           build: true
-          build-command: 'npm run build-backend'
+          build-command: 'npm run build'
           github-token: ${{ secrets.GITHUB_TOKEN }}

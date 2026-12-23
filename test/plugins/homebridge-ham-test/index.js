@@ -38,13 +38,20 @@ class HamTestAccessory {
     }
 }
 
+/** UUID of the custom characteristic, not known by HAP-NodeJS */
+const ALTITUDE_UUID = 'A8AF30E7-5C8E-43BF-BB21-3C1343229260';
+
 /**
- * Platform plugin that publishes an external accessory (like cameras or TVs, they are not part of the bridge) and does
- * asynchronous work at shutdown: it writes the file `shutdownFile` of its config.
+ * Platform plugin that
+ * - publishes an external accessory (like cameras or TVs, they are not part of the bridge)
+ * - registers a dynamic accessory with a custom characteristic, whose value is only pushed and never read;
+ *   from the second start on Homebridge restores the accessory from its cache
+ * - does asynchronous work at shutdown: it writes the file `shutdownFile` of its config
  */
 class HamTestPlatform {
     constructor(log, config, api) {
-        const { Service, Characteristic, Categories, uuid } = api.hap;
+        const { Service, Characteristic, Categories, Formats, Perms, uuid } = api.hap;
+        let pushTimer;
         api.on('didFinishLaunching', () => {
             const accessory = new api.platformAccessory(
                 config.name,
@@ -54,14 +61,32 @@ class HamTestPlatform {
             const service = accessory.addService(Service.Switch, `${config.name} Switch`);
             service.getCharacteristic(Characteristic.On).onGet(() => true);
             api.publishExternalAccessories('homebridge-ham-test', [accessory]);
+
+            if (!this.sun) {
+                this.sun = new api.platformAccessory('Sun', uuid.generate('ham-test-sun'));
+                const characteristic = new Characteristic('Altitude', ALTITUDE_UUID, {
+                    format: Formats.FLOAT,
+                    perms: [Perms.PAIRED_READ, Perms.NOTIFY],
+                    minValue: 0,
+                    maxValue: 100000,
+                });
+                characteristic.value = 1;
+                this.sun.addService(Service.LightSensor, 'Sun').addCharacteristic(characteristic);
+                api.registerPlatformAccessories('homebridge-ham-test', 'HamTestPlatform', [this.sun]);
+            }
+            const altitude = this.sun.getService(Service.LightSensor).getCharacteristic('Altitude');
+            pushTimer = setInterval(() => altitude.updateValue(altitude.value + 1), 1000);
         });
         api.on('shutdown', async () => {
+            clearInterval(pushTimer);
             await delay(900);
             writeFileSync(config.shutdownFile, 'done');
         });
     }
 
-    configureAccessory() {}
+    configureAccessory(accessory) {
+        this.sun = accessory;
+    }
 }
 
 module.exports = api => {

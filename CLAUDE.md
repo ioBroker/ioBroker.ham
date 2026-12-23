@@ -6,7 +6,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 `iobroker.ham` ("Homebridge accessories manager") runs Homebridge plugins inside ioBroker and mirrors every HomeKit accessory / service / characteristic as ioBroker device / channel / state. Writable characteristics can be controlled from ioBroker.
 
-TypeScript (CommonJS output). Backend sources live in `src/`, the published/runnable code is the compiled `build/` (`package.json` `main` is `build/main.js`). `build/` is gitignored — always run the build before starting the adapter or the integration tests. The admin tab is a separate React app in `src-admin/` whose build output **is committed** in `admin/` (`tab_m.html`, `assets/`).
+TypeScript (CommonJS output). Backend sources live in `src/`, the published/runnable code is the compiled `build/` (`package.json` `main` is `build/main.js`). `build/` is gitignored — always run the build before starting the adapter or the integration tests. The admin tab is a separate React app in `src-admin/` whose build output (`admin/tab_m.html`, `admin/assets/`) is gitignored too — run `npm run build` before testing the tab in an admin.
 
 ## Commands
 
@@ -30,7 +30,7 @@ npm run translate                         # translate admin/i18n/en.json into th
 npm run release-patch                     # @alcalzone/release-script, moves README changelog into io-package news
 ```
 
-There is deliberately **no `prepare` script** — `npm ci`/`npm install` does not build. Because `build/` is neither committed nor built on install, `common.nogit` is `true` in `io-package.json`: the adapter can only be installed from npm, not from GitHub. The integration test requires that **no** js-controller is running on the machine ("JS-Controller is already running!"); on a dev machine with ioBroker, run it in WSL / a container. CI builds only the backend (`build-command: npm run build-backend`) because the tab build is committed. The integration tests use `homebridge-http-webhooks` from npm and the own plugin `test/plugins/homebridge-ham-test`, which is copied into `node_modules` (not listed in `libraries`).
+There is deliberately **no `prepare` script** — `npm ci`/`npm install` does not build. Because `build/` is neither committed nor built on install, `common.nogit` is `true` in `io-package.json`: the adapter can only be installed from npm, not from GitHub. The integration test requires that **no** js-controller is running on the machine ("JS-Controller is already running!"); on a dev machine with ioBroker, run it in WSL / a container. In CI, `adapter-tests` build only the backend, `check-and-lint` and `deploy` run the full `npm run build`. `deploy` must not use `build-backend`, because the published package would have no tab. The integration tests use `homebridge-http-webhooks` and `homebridge-sun-position` (only installed, it does not work with Homebridge 2) from npm and the own plugin `test/plugins/homebridge-ham-test`, which is copied into `node_modules` (not listed in `libraries`).
 
 ## Architecture
 

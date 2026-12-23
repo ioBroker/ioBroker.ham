@@ -15,6 +15,8 @@ maps/
 #ignore .commitinfo created by ioBroker release script
 .commitinfo
 
-# TypeScript build output (io-package.json: common.nogit = true)
+# Build output (io-package.json: common.nogit = true)
 /build
+/admin/assets
+/admin/tab_m.html
 *.tsbuildinfo
