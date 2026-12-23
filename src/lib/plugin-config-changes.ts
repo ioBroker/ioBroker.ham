@@ -38,12 +38,15 @@ function findCounterpart(entry: ConfigEntry, ownList: ConfigEntry[], list: Confi
     return null;
 }
 
+/** Every object has these properties, writing into them would change the prototype of all objects */
+const PROTOTYPE_KEYS = ['__proto__', 'constructor'];
+
 function applyChanges(target: ConfigEntry, written: ConfigEntry, current: ConfigEntry): boolean {
     let changed = false;
     for (const [key, currentValue] of Object.entries(current)) {
         const writtenValue = written[key];
         const targetValue = target[key];
-        if (isDeepStrictEqual(currentValue, writtenValue)) {
+        if (PROTOTYPE_KEYS.includes(key) || isDeepStrictEqual(currentValue, writtenValue)) {
             continue;
         }
         if (isObject(currentValue) && isObject(writtenValue) && isObject(targetValue)) {

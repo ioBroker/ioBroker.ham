@@ -166,6 +166,19 @@ describe('Changes of plugins in config.json', () => {
         assert.strictEqual(mergePluginChanges(dir, merged), null);
     });
 
+    it('does not change the prototype of all objects', () => {
+        run(
+            { platforms: [ring] },
+            JSON.stringify({ platforms: [ring] }).replace('{"platform"', '{"__proto__":{"x":1},"platform"'),
+        );
+        try {
+            assert.strictEqual(mergePluginChanges(dir, { platforms: [ring] }), null);
+            assert.strictEqual({}.x, undefined);
+        } finally {
+            delete Object.prototype.x;
+        }
+    });
+
     it('throws if a plugin left an invalid file', () => {
         run({ platforms: [ring] }, '{"platforms": [');
         assert.throws(() => mergePluginChanges(dir, { platforms: [ring] }), SyntaxError);
