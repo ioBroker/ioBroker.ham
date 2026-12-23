@@ -2,7 +2,7 @@ import { Wrapper as HomebridgeWrapper } from 'homebridge-plugin-wrapper';
 import { Logger as HomebridgeLogger } from 'homebridge-plugin-wrapper/homebridge/dist/logger.js';
 import { Mapper } from './mapper';
 import { MiniQueue } from './miniqueue';
-import { redirectPluginInfo } from './plugin-log';
+import { redirectPluginLog } from './plugin-log';
 import { customStringify, errorToString, writeCharacteristic } from './utils';
 import type {
     CharacteristicValue,
@@ -46,7 +46,7 @@ export class WrapperHandler implements HomebridgeHandler {
         this.miniQueue = new MiniQueue(config.timers, config.logger);
 
         this.mapper = new Mapper(config.forbiddenCharacters);
-        redirectPluginInfo(HomebridgeLogger, message => this.logger.pluginInfo(message));
+        redirectPluginLog(HomebridgeLogger, (level, message) => this.logger.plugin(level, message));
         const { timers: _timers, ...wrapperOptions } = config;
         this.homebridgeWrapper = new HomebridgeWrapper({
             ...wrapperOptions,

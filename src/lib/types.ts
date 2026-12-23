@@ -1,3 +1,5 @@
+import type { PluginLogLevel } from './plugin-log';
+
 // Minimal, honest typings for the parts of HAP-NodeJS / Homebridge / homebridge-plugin-wrapper the adapter touches.
 // The objects come from whatever Homebridge version is loaded at runtime (bundled with the wrapper, installed
 // locally or globally), so only the members actually used here are declared.
@@ -79,8 +81,8 @@ export interface WrapperConfig {
 
 /** Logger handed to the handlers and to the wrapper. `info` is mapped to the ioBroker debug level. */
 export interface HamLogger {
-    /** Info messages of the Homebridge plugins, they are written with the ioBroker info level */
-    pluginInfo(message: string): void;
+    /** Messages of the Homebridge plugins, they are written with the given ioBroker level */
+    plugin(level: PluginLogLevel, message: string): void;
     info(message: string): void;
     warn(message: string): void;
     debug(message: string): void;

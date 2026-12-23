@@ -109,7 +109,7 @@ Global Homebridge Config Directory Path:
 - (@bluefox) Fixed: the option "Use insecure Homebridge mode" is used in global and local mode
 - (@Apollon77) Wrapper mode: accessories of plugins with child bridge settings and external accessories (e.g. cameras) are available too
 - (@Apollon77) Global and local mode: external accessories (e.g. cameras) are available too
-- (@Apollon77) Info messages of the plugins (except in child bridges) are written to the log with level info, because they can contain e.g. a code for the login. Before, they were only visible with log level debug.
+- (@Apollon77) Messages of the plugins (except in child bridges) are written to the log with their level (info, warn or error), because they can contain e.g. a code for the login. Before, info messages were only visible with log level debug, and warnings and errors were not in the log.
 - (@Apollon77) If Homebridge cannot start, the instance stops with an error and js-controller restarts it. Before, the instance stayed green without any function.
 - (@Apollon77) When the instance stops, plugins get time to finish their work (e.g. to save data or to close connections)
 - (@Apollon77) Fixed: a state does not jump back to the old value anymore after a write to a slow device

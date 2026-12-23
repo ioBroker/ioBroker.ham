@@ -200,11 +200,11 @@ function createLamp(HapTypes, uuid = 'lamp-uuid', name = 'Lamp') {
 
 /** Handler config that records every call */
 function createHandlerConfig(overrides = {}) {
-    const calls = { updateDev: [], updateChannel: [], updateState: [], setState: [], startFailed: [], log: [] };
+    const calls = { updateDev: [], updateChannel: [], updateState: [], setState: [], startFailed: [], log: [], pluginLog: [] };
     const log = level => message => calls.log.push({ level, message });
     const config = {
         logger: {
-            pluginInfo: log('pluginInfo'),
+            plugin: (level, message) => calls.pluginLog.push([level, message]),
             info: log('info'),
             warn: log('warn'),
             debug: log('debug'),
