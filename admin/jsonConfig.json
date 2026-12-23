@@ -47,6 +47,11 @@
                     "type": "checkbox",
                     "label": "Global Mode (start an existing compatible Homebridge service installed globally on your system)",
                     "hidden": true,
+                    "xs": 12,
+                    "sm": 12,
+                    "md": 6,
+                    "lg": 4,
+                    "xl": 3,
                     "onChange": {
                         "alsoDependsOn": ["homebridgeMode"],
                         "calculateFunc": "data.homebridgeMode === 'global'",
@@ -57,6 +62,11 @@
                     "type": "checkbox",
                     "label": "Local Mode (install a local Homebridge in ioBroker as a bridge)",
                     "hidden": true,
+                    "xs": 12,
+                    "sm": 12,
+                    "md": 6,
+                    "lg": 4,
+                    "xl": 3,
                     "onChange": {
                         "alsoDependsOn": ["homebridgeMode"],
                         "calculateFunc": "data.homebridgeMode === 'local'",
