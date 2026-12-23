@@ -16,7 +16,8 @@
         {
             "platform": "HamTestPlatform",
             "name": "External",
-            "shutdownFile": "./.ham-test-shutdown"
+            "shutdownFile": "./.ham-test-shutdown",
+            "token": "old-token"
         },
         {
             "platform": "HttpWebHooks",

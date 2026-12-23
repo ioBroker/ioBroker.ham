@@ -78,6 +78,11 @@ function installTestPlugin(adapterDir) {
     copyTestPlugin(path.join(adapterDir, 'node_modules'));
 }
 
+/** Directory of config.json in wrapper and local mode */
+function getConfigDir(harness) {
+    return path.join(harness.testDir, 'iobroker-data', 'ham_0');
+}
+
 /** IDs and names of all devices of the instance */
 async function getDevices(harness) {
     const res = await harness.objects.getObjectViewAsync('system', 'device', {
@@ -114,6 +119,7 @@ async function waitForStates(harness, ids, timeoutMs) {
  * @param options.duplicateNames false if the config has no two accessories with the same ID name
  * @param options.outdatedLibrary whether an old version of the plugin is installed before the start
  * @param options.secondLibrary whether SECOND_LIBRARY is in the libraries too
+ * @param options.savesPluginChanges whether changes of plugins in config.json are saved in the instance
  * @param options.existingDevices whether a device object from a former run is created before the start
  */
 function defineModeTests(suite, name, getNative, options) {
@@ -137,6 +143,8 @@ function defineModeTests(suite, name, getNative, options) {
 
             harness = getHarness();
             rmSync(path.join(harness.testAdapterDir, SHUTDOWN_FILE), { force: true });
+            // otherwise the adapter finds the changes of the plugins of the former suite
+            rmSync(path.join(getConfigDir(harness), 'config.written.json'), { force: true });
             const native = await getNative(harness);
             if (!native.useGlobalHomebridge) {
                 installTestPlugin(harness.testAdapterDir);
@@ -249,15 +257,18 @@ function defineModeTests(suite, name, getNative, options) {
             assert.strictEqual(state.val, false);
         }).timeout(10000);
 
-        (options.duplicateNames === false ? it.skip : it)('Gives accessories with the same name different IDs', async () => {
-            const devices = await getDevices(harness);
-            const switch3 = devices.filter(d => d.id.startsWith('ham.0.Switch-name-3'));
-            assert.strictEqual(switch3.length, 2);
-            const plain = switch3.find(d => d.id === 'ham.0.Switch-name-3');
-            const suffixed = switch3.find(d => d.id !== 'ham.0.Switch-name-3');
-            assert.ok(plain, 'one of them keeps the plain name');
-            assert.strictEqual(suffixed.id, `${plain.id}-${suffixed.uuid}`);
-        }).timeout(10000);
+        (options.duplicateNames === false ? it.skip : it)(
+            'Gives accessories with the same name different IDs',
+            async () => {
+                const devices = await getDevices(harness);
+                const switch3 = devices.filter(d => d.id.startsWith('ham.0.Switch-name-3'));
+                assert.strictEqual(switch3.length, 2);
+                const plain = switch3.find(d => d.id === 'ham.0.Switch-name-3');
+                const suffixed = switch3.find(d => d.id !== 'ham.0.Switch-name-3');
+                assert.ok(plain, 'one of them keeps the plain name');
+                assert.strictEqual(suffixed.id, `${plain.id}-${suffixed.uuid}`);
+            },
+        ).timeout(10000);
 
         if (options.existingDevices) {
             it('Keeps the IDs of the devices that existed before the start', async () => {
@@ -297,11 +308,22 @@ function defineModeTests(suite, name, getNative, options) {
             }).timeout(50000);
         }
 
-        // must be the last test: it stops the adapter
+        // must be after all other tests of the running adapter: it stops the adapter
         it('Gives plugins time for asynchronous work at shutdown', async () => {
             await harness.stopAdapter();
             assert.ok(existsSync(path.join(harness.testAdapterDir, SHUTDOWN_FILE)));
         }).timeout(10000);
+
+        if (options.savesPluginChanges) {
+            it('Remembers the configuration without the changes of the plugins', () => {
+                const configDir = getConfigDir(harness);
+                const [written, current] = ['config.written.json', 'config.json'].map(
+                    name => JSON.parse(readFileSync(path.join(configDir, name), 'utf8')).platforms[0].token,
+                );
+                assert.strictEqual(written, 'old-token');
+                assert.strictEqual(current, 'new-token');
+            });
+        }
     });
 }
 
@@ -348,7 +370,7 @@ tests.integration(path.join(__dirname, '..'), {
                 ignoreInfoAccessoryServices: false,
                 wrapperConfig,
             }),
-            { withAccessoryInfo: true, existingDevices: true, outdatedLibrary: true },
+            { withAccessoryInfo: true, existingDevices: true, outdatedLibrary: true, savesPluginChanges: true },
         );
 
         defineModeTests(
@@ -363,7 +385,7 @@ tests.integration(path.join(__dirname, '..'), {
                 // this is how the JsonConfig editor stores the configuration
                 wrapperConfig: JSON.stringify(wrapperConfig, null, 2),
             }),
-            { withAccessoryInfo: false, polling: true, secondLibrary: true },
+            { withAccessoryInfo: false, polling: true, secondLibrary: true, savesPluginChanges: true },
         );
 
         defineModeTests(
@@ -377,8 +399,32 @@ tests.integration(path.join(__dirname, '..'), {
                 characteristicPollingInterval: 30,
                 wrapperConfig: localConfig,
             }),
-            { withAccessoryInfo: true, polling: true },
+            { withAccessoryInfo: true, polling: true, savesPluginChanges: true },
         );
+
+        suite('Changes of plugins in config.json', getHarness => {
+            it('Saves the changes in the instance', async function () {
+                this.timeout(60000);
+                const harness = getHarness();
+                const getConfig = platform => ({ platforms: [{ platform: 'Test', ...platform }] });
+                const written = getConfig({ token: 'old', hosts: ['a', 'b', 'c'] });
+                const changed = getConfig({ token: 'new', hosts: ['a', 'c'] });
+                const configDir = getConfigDir(harness);
+                mkdirSync(configDir, { recursive: true });
+                writeFileSync(path.join(configDir, 'config.written.json'), JSON.stringify(written));
+                writeFileSync(path.join(configDir, 'config.json'), JSON.stringify(changed));
+                await setNative(harness, {
+                    useGlobalHomebridge: false,
+                    useLocalHomebridge: false,
+                    libraries: '',
+                    wrapperConfig: written,
+                });
+                await harness.startAdapterAndWait();
+                await delay(5000);
+                const obj = await harness.objects.getObjectAsync('system.adapter.ham.0');
+                assert.deepStrictEqual(JSON.parse(obj.native.wrapperConfig), changed);
+            });
+        });
 
         suite('Invalid wrapper configuration', getHarness => {
             it('Keeps running and creates no objects', async function () {

@@ -122,6 +122,7 @@ Global Homebridge Config Directory Path:
 - (@Apollon77) Homebridge tab: if a plugin has several configuration sections, the tab asks which one to edit, and removing the plugin removes all of them
 - (@Apollon77) Homebridge tab: saving does not revert changes that were made in the settings meanwhile
 - (@Apollon77) Homebridge tab: an existing configuration of a plugin is found in more cases, and the tab asks if it cannot find it
+- (@Apollon77) Fixed: changes that plugins make to the Homebridge configuration (e.g. a renewed login token of homebridge-ring) are kept in wrapper and local mode
 - (@Apollon77) Optimize value determination on accessory initialization
 
 ### 5.3.1 (2022-09-28)
