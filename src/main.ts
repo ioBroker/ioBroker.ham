@@ -21,7 +21,14 @@ const PLUGIN_SHUTDOWN_TIME = 1000;
 /** Root directory of the adapter. This file is compiled to build/main.js, plugins are installed one level up. */
 const ADAPTER_DIR = join(__dirname, '..');
 
+/** Options of an adapter that is based on this one (e.g. ham-wemo) and requires `iobroker.ham` */
+interface HamOptions extends Partial<utils.AdapterOptions> {
+    /** Time in ms after the start until the adapter stops, for adapters with the mode `schedule` */
+    exitAfter?: number;
+}
+
 class HamAdapter extends utils.Adapter {
+    private readonly exitAfter: number | undefined;
     private homebridgeHandler: HomebridgeHandler | null = null;
     private readonly npmLibrariesToInstall: string[] = [];
     private readonly npmInstaller = new NpmInstaller({
@@ -37,10 +44,15 @@ class HamAdapter extends utils.Adapter {
     private stopping = false;
     private readonly dataDir = utils.getAbsoluteDefaultDataDir();
 
-    public constructor(options: Partial<utils.AdapterOptions> = {}) {
-        super({ ...options, name: 'ham' });
+    public constructor({ exitAfter, ...options }: HamOptions = {}) {
+        super({ ...options, name: options.name ?? 'ham' });
+        this.exitAfter = exitAfter;
 
-        this.on('ready', () => this.onReady().catch(err => this.onStartFailed(err)));
+        this.on('ready', () =>
+            this.onReady()
+                .then(() => this.startExitTimer())
+                .catch(err => this.onStartFailed(err)),
+        );
         this.on('stateChange', (id, state) => this.onStateChange(id, state));
         this.on('unload', callback => this.onUnload(callback));
 
@@ -347,6 +359,16 @@ class HamAdapter extends utils.Adapter {
         this.homebridgeHandler.start();
     }
 
+    /**
+     * Also needed if Homebridge was not started, e.g. because the settings were changed: js-controller does not restart
+     * an instance with the mode `schedule` then, and does not start it again as long as it runs.
+     */
+    private startExitTimer(): void {
+        if (this.exitAfter && !this.stopping) {
+            this.setTimeout(() => void this.stop?.(), this.exitAfter);
+        }
+    }
+
     /** @returns true if the adapter must not continue (it will be restarted because of the config change) */
     private async savePluginChanges(configDir: string, wrapperConfig: WrapperConfig): Promise<boolean> {
         let merged: WrapperConfig | null;
@@ -367,10 +389,16 @@ class HamAdapter extends utils.Adapter {
             return false;
         }
         this.log.info('A plugin changed the Homebridge configuration, the changes are saved ... restarting ...');
-        await this.extendForeignObjectAsync(`system.adapter.${this.namespace}`, {
-            // a string, because extendForeignObject would merge the arrays of an object with the old ones
-            native: { wrapperConfig: JSON.stringify(merged, null, 2) },
-        });
+        const instanceId = `system.adapter.${this.namespace}`;
+        const instance = await this.getForeignObjectAsync(instanceId);
+        if (!instance) {
+            throw new Error(`The object ${instanceId} does not exist`);
+        }
+        // The settings dialogs of adapters that are based on this one need an object if it was one
+        instance.native.wrapperConfig =
+            typeof this.config.wrapperConfig === 'string' ? JSON.stringify(merged, null, 2) : merged;
+        // not extendForeignObject, because it would merge the arrays with the old ones
+        await this.setForeignObjectAsync(instanceId, instance);
         return true;
     }
 
@@ -440,8 +468,9 @@ class HamAdapter extends utils.Adapter {
 }
 
 if (require.main !== module) {
-    // Export the constructor in compact mode
-    module.exports = (options: Partial<utils.AdapterOptions> | undefined) => new HamAdapter(options);
+    // For adapters that are based on this one, and for the compact mode. The options can be only the name of the adapter.
+    module.exports = (options?: string | HamOptions) =>
+        new HamAdapter(typeof options === 'string' ? { name: options } : options);
 } else {
     // otherwise start the instance directly
     (() => new HamAdapter())();
