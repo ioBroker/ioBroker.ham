@@ -31,7 +31,7 @@ npm run test:unit                         # mocha unit tests against build/ (fak
 npm run test:integration                  # js-controller + adapter: wrapper, local, global with Homebridge 2 and 1, 1 not on Node.js 26 (long, installs from npm)
 npx mocha test/integrationAdapter --exit --grep "Local mode"   # single suite
 npm run translate                         # translate admin/i18n/en.json into the other languages
-npm run release-patch                     # @alcalzone/release-script, moves README changelog into io-package news
+npm run release patch                     # or minor / major; @alcalzone/release-script, pushes commit and tag, moves README changelog into io-package news
 ```
 
 There is deliberately **no `prepare` script** — `npm ci`/`npm install` does not build. Because `build/` is neither committed nor built on install, `common.nogit` is `true` in `io-package.json`: the adapter can only be installed from npm, not from GitHub. The integration test requires that **no** js-controller is running on the machine ("JS-Controller is already running!"); on a dev machine with ioBroker, run it in WSL / a container. In CI, `adapter-tests` build only the backend, `check-and-lint` and `deploy` run the full `npm run build`. `deploy` must not use `build-backend`, because the published package would have no tab. The integration tests use `homebridge-http-webhooks` and `homebridge-sun-position` (only installed, it does not work with Homebridge 2) from npm and the own plugin `test/plugins/homebridge-ham-test`, which is copied into `node_modules` (not listed in `libraries`).
