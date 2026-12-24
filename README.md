@@ -98,7 +98,7 @@ Global Homebridge Config Directory Path:
 -->
 
 ## Changelog
-### **WORK IN PROGRESS**
+### 6.0.1 (2026-12-24)
 - (@Apollon77) Fixed: adapters that are based on this adapter (e.g. ham-wemo) work again with their own name and with `exitAfter`
 
 ### 6.0.0 (2026-12-23)
@@ -136,9 +136,6 @@ Global Homebridge Config Directory Path:
 
 ### 5.2.4 (2022-09-15)
 * (Apollon77) Prevent crash when accessing a state which is not controllable anymore
-
-### 5.2.3 (2022-09-14)
-* (Apollon77) Optimize Accessory processing
 
 [Older changelogs can be found there](CHANGELOG_OLD.md)
 

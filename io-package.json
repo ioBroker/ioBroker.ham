@@ -1,8 +1,21 @@
 {
   "common": {
     "name": "ham",
-    "version": "6.0.0",
+    "version": "6.0.1",
     "news": {
+      "6.0.1": {
+        "en": "Fixed: adapters that are based on this adapter (e.g. ham-wemo) work again with their own name and with `exitAfter`",
+        "de": "Behoben: Adapter, die auf diesem Adapter basieren (z. B. ham-wemo), funktionieren wieder mit Namen und ExitAfter",
+        "ru": "Исправлено: адаптеры, основанные на этом адаптере (например, ham-wemo), снова работают под своим именем и с `exitAfter`",
+        "pt": "Corrigido: adaptadores baseados nesse adaptador (ex. ham-wemo) reagem com seu nome e com `exitAfter`",
+        "nl": "Opgelost: adapters die op deze adapter zijn gebaseerd (bijvoorbeeld ham-wemo) werken weer met hun eigen naam en met `ExitAfter`",
+        "fr": "Corrigé : les adaptateurs basés sur cet adaptateur (ham-wemo, par exemple) fonctionnent à nouveau avec leur nom et « ExitAfter »",
+        "it": "Risolto: gli adattatori basati su questo (ad es. ham-wemo) funzionano con il loro nome e con `ExitAfter`",
+        "es": "Corregido: los adaptadores basados en este adaptador (por ejemplo, ham-wemo) vuelven a funcionar con su nombre y con `ExitAfter`",
+        "pl": "Naprawiono: adaptery, które są oparte na tym adapterze (np. ham-wemo) działają ponownie pod własną nazwą i z `ExitAfter`",
+        "uk": "Виправлено: адаптери, які базуються на цьому адаптері (наприклад, ham-wemo) знову працюють зі своїм ім'ям і з `ExitAfter`",
+        "zh-cn": "已修复：基于此适配器（例如 ham-wemo）的适配器使用自己的名称和 `exitAfter` 再次起作用"
+      },
       "6.0.0": {
         "en": "BREAKING: Node.js 22 (>= 22.20), 24 or 26 is required, also js-controller >= 6.0.11 and Admin >= 7.6.17\nBREAKING: Homebridge 2.6.0 (HAP-NodeJS 2.4.0) in wrapper and local mode. Plugins must be compatible with Homebridge 2 - check your plugins for updates! Plugins that are not maintained anymore (e.g. homebridge-sun-position) may stop working.\nGlobal mode supports Homebridge 2 installations (Homebridge 1 still works)\nAdded the Ukrainian translation\nFixed: a local Homebridge in another version is updated to the Homebridge version the adapter requires\nFixed: the valid values of characteristics are written to `common.states`\nFixed: the option \"Use insecure Homebridge mode\" is used in global and local mode\nWrapper mode: accessories of plugins with child bridge settings and external accessories (e.g. cameras) are available too\nGlobal and local mode: external accessories (e.g. cameras) are available too\nMessages of the plugins (except in child bridges) are written to the log with their level (info, warn or error), because they can contain e.g. a code for the login. Before, info messages were only visible with log level debug, and warnings and errors were not in the log.\nIf Homebridge cannot start, the instance stops with an error and js-controller restarts it. Before, the instance stayed green without any function.\nWhen the instance stops, plugins get time to finish their work (e.g. to save data or to close connections)\nFixed: a state does not jump back to the old value anymore after a write to a slow device\nFixed: value changes are not lost anymore when a plugin updates an accessory directly after adding it (global and local mode)\nFixed: an error in one accessory does not block all following accessories anymore (global and local mode)\nFixed: the update button of the Homebridge tab updates the plugin. Before, only the version in the settings was changed. All instances share the installed plugins, so use the same version in each of them.\nFixed: if a device rejects a value, the state gets the value of the device again\nFixed: a value that changed to `false`, 0 or an empty text during the start is not overwritten by the older value\nFixed: \"update all modules\" without additional modules does not reinstall Homebridge at every start anymore\nFixed: after a restart during the installation of a plugin, the instance waits until npm has finished instead of starting a second npm\nHomebridge tab: if a plugin has several configuration sections, the tab asks which one to edit, and removing the plugin removes all of them\nHomebridge tab: saving does not revert changes that were made in the settings meanwhile\nHomebridge tab: an existing configuration of a plugin is found in more cases, and the tab asks if it cannot find it\nFixed: changes that plugins make to the Homebridge configuration (e.g. a renewed login token of homebridge-ring) are kept in wrapper and local mode\nOptimize value determination on accessory initialization",
         "de": "AKTUELL: Node.js 22 (>= 22.20), 24 oder 26 ist nötig, auch js-controller >= 6.0.11 und Admin >= 7.6.17\nAKTUELL: Homebridge 2.6.0 (HAP-NodeJS 2.4.0) im Wrapper und Lokal. Plugins müssen mit Homebridge 2 kompatibel sein. Suchen Sie nach Updates! Nicht mehr gewartete Plugins (z. B. homebridge-sun-position) funktionieren nicht mehr.\nGlobaler Modus unterstützt Homebridge 2 (Homebridge 1 läuft noch)\nUkrainische Übersetzung hinzugefügt\nBehoben: Ein lokales Homebridge in einer anderen Version wurde auf Homebridge upgedatet\nBehoben: Gültige Merkmalswerte werden in `common.states` geschrieben\nBehoben: Die Option „Unsicheren Homebridge-Modus“ gilt global und lokal\nWrapper-Modus: Plugin-Zubehör mit Child Bridge-Einstellungen und externes Zubehör (z. B. Kameras) sind auch verfügbar\nGlobaler und lokaler Modus: Externes Zubehör (z. B. Kameras) gibt es auch\nMeldungen der Plugins (außer in Child Bridges) werden mit ihrem Level (Info, Warn oder Error) ins Log geschrieben, da sie z. B. einen Login-Code enthalten können. Vorher waren Infomeldungen nur mit Log Level Debug sichtbar, Warnungen und Fehler nicht.\nStartet Homebridge nicht, stoppt die Instanz mit einem Fehler und js-controller neu. Vorher blieb die Instanz grün ohne Funktion.\nWenn die Instanz stoppt, können Plugins arbeiten (z. B. Daten speichern oder Verbindungen schließen)\nBehoben: Nach dem Schreiben auf ein langsames Gerät springt kein Zustand mehr an\nBehoben: Werteänderungen gehen nicht mehr verloren, wenn ein Plugin ein Zubehör aktualisiert (global und lokal)\nBehoben: Ein Fehler blockiert nicht mehr alle folgenden Geräte (globaler und lokaler Modus)\nBehoben: Das Update im Homebridge-Tab aktualisiert das Plugin. Vorher wurde nur die Version in den Einstellungen geändert. Alle Instanzen nutzen die Plugins, verwenden Sie also dieselbe Version.\nBehoben: Wenn ein Gerät einen Wert ablehnt, erhält der Staat den Wert erneut\nBehoben: Ein Wert, der auf „falsch“, 0 oder ein leerer Text am Anfang fiel, wird nicht überschrieben\nBehoben: „Alle Module aktualisieren“ ohne Zusatzmodule installiert Homebridge nicht mehr bei jedem Start\nBehoben: Nach einem Neustart der Plugin-Installation wartet die Instanz, bis npm beendet ist, statt ein zweites\nHomebridge-Tab: Wenn ein Plugin mehrere Einstellungen hat, fragt er, welche bearbeitet werden sollen, und wenn man es entfernt\nHomebridge Tab: Speichern macht zwischenzeitliche Einstellungen nicht rückgängig\nHomebridge-Tab: Oft wird eine Plugin-Konfiguration gefunden und gefragt, ob sie nicht gefunden wird\nBehoben: Plugin-Änderungen an der Homebridge-Konfiguration (z. B. neuer Login-Token von Homebridge-Ring) bleiben im Wrapper und Lokal\nOptimiere die Wertermittlung bei Geräteinitialisierung",
@@ -69,19 +82,6 @@
         "zh-cn": "减少准入加工"
       },
       "5.2.2": {
-        "en": "make compatible to more plugins",
-        "de": "kompatibel zu mehr plugins",
-        "ru": "сделать совместимость с большим количеством плагинов",
-        "pt": "fazer compatível com mais plugins",
-        "nl": "maak compatibel met meer plugins",
-        "fr": "rendre compatible avec plus de plugins",
-        "it": "rendere compatibile con più plugin",
-        "es": "hacer compatible con más plugins",
-        "pl": "umożliwiają bardziej kompatybilne z wtyczkami",
-        "uk": "Покращено сумісність із більшою кількістю плагінів",
-        "zh-cn": "使之与更多的卢比"
-      },
-      "5.2.1": {
         "en": "make compatible to more plugins",
         "de": "kompatibel zu mehr plugins",
         "ru": "сделать совместимость с большим количеством плагинов",
