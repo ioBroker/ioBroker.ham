@@ -1,7 +1,6 @@
 {
-    "eslint.enable": true,
     "editor.formatOnSave": true,
-    "editor.defaultFormatter": "esbenp.prettier-vscode",
+    "editor.defaultFormatter": "oxc.oxc-vscode",
     "[javascript]": {
         "editor.codeActionsOnSave": {
             "source.organizeImports": true
