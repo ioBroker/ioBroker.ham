@@ -98,6 +98,9 @@ Global Homebridge Config Directory Path:
 -->
 
 ## Changelog
+### **WORK IN PROGRESS**
+- (@Apollon77) Fixed: the time Homebridge needs to save its cache no longer shortens the second that plugins have for asynchronous work when the adapter stops
+
 ### 6.0.1 (2026-12-24)
 - (@Apollon77) Fixed: adapters that are based on this adapter (e.g. ham-wemo) work again with their own name and with `exitAfter`
 

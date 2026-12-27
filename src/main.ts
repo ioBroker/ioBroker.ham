@@ -93,14 +93,12 @@ class HamAdapter extends utils.Adapter {
         if (!this.homebridgeHandler) {
             return;
         }
+        const homebridgeShutdown = this.homebridgeHandler
+            .end()
+            .catch(err => this.log.warn(`Error while shutting down Homebridge: ${errorToString(err)}`));
+        // `end()` saves the cache before it tells the plugins, so their time must start after the call.
         // The timers of the adapter cannot be used here: js-controller refuses them while the adapter stops
-        const pluginShutdown = sleep(PLUGIN_SHUTDOWN_TIME);
-        try {
-            await this.homebridgeHandler.end();
-        } catch (err) {
-            this.log.warn(`Error while shutting down Homebridge: ${errorToString(err)}`);
-        }
-        await pluginShutdown;
+        await Promise.all([homebridgeShutdown, sleep(PLUGIN_SHUTDOWN_TIME)]);
     }
 
     // is called when adapter shuts down - callback has to be called under any circumstances!
