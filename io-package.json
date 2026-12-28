@@ -1,8 +1,21 @@
 {
   "common": {
     "name": "ham",
-    "version": "6.0.1",
+    "version": "6.0.2",
     "news": {
+      "6.0.2": {
+        "en": "Fixed: the time Homebridge needs to save its cache no longer shortens the second that plugins have for asynchronous work when the adapter stops",
+        "de": "Behoben: Homebridge speichert nicht mehr die Sekunde, die Plugins für asynchrone Arbeit haben, wenn der Adapter stoppt",
+        "ru": "Исправлено: время, необходимое Homebridge для сохранения кэша, больше не сокращает время, затрачиваемое плагинами на асинхронную работу при остановке адаптера",
+        "pt": "Corrigido: o tempo que o Homebridge precisa para salvar o cache não diminui mais quando o adaptador para.",
+        "nl": "Opgelost: de tijd die Homebridge nodig heeft om de cache op te slaan, wordt niet langer korter naarmate plug-ins asynchroon werken wanneer de adapter stopt",
+        "fr": "Corrigé : le temps nécessaire à Homebridge pour enregistrer son cache ne raccourcit plus la durée de fonctionnement asynchrone des plugins",
+        "it": "Risolto: il tempo che Homebridge deve salvare la cache non è più il tempo che i plugin hanno per lavorare in modo asincrono",
+        "es": "Corregido: el tiempo que Homebridge necesita para guardar su caché ya no acorta el segundo que tienen los plugins para trabajar de forma asíncrona",
+        "pl": "Naprawiono: czas, w którym Homebridge musi zapisać pamięć podręczną, nie skraca już sekundy, jaką wtyczki mają do pracy asynchronicznej, gdy adapter się zatrzyma",
+        "uk": "Виправлено: час, який Homebridge потребує для збереження кешу, більше не скорочує секунду, яку мають плагіни для асинхронної роботи, коли адаптер зупиняється",
+        "zh-cn": "修复：Homebridge需要保存缓存的时间不再缩短适配器停止时插件进行异步工作的秒数"
+      },
       "6.0.1": {
         "en": "Fixed: adapters that are based on this adapter (e.g. ham-wemo) work again with their own name and with `exitAfter`",
         "de": "Behoben: Adapter, die auf diesem Adapter basieren (z. B. ham-wemo), funktionieren wieder mit Namen und ExitAfter",
@@ -80,19 +93,6 @@
         "pl": "Optimizowanie dostępu",
         "uk": "Оптимізовано обробку аксесуарів",
         "zh-cn": "减少准入加工"
-      },
-      "5.2.2": {
-        "en": "make compatible to more plugins",
-        "de": "kompatibel zu mehr plugins",
-        "ru": "сделать совместимость с большим количеством плагинов",
-        "pt": "fazer compatível com mais plugins",
-        "nl": "maak compatibel met meer plugins",
-        "fr": "rendre compatible avec plus de plugins",
-        "it": "rendere compatibile con più plugin",
-        "es": "hacer compatible con más plugins",
-        "pl": "umożliwiają bardziej kompatybilne z wtyczkami",
-        "uk": "Покращено сумісність із більшою кількістю плагінів",
-        "zh-cn": "使之与更多的卢比"
       }
     },
     "titleLang": {

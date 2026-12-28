@@ -1,4 +1,7 @@
 # Older changes
+## 5.2.4 (2022-09-15)
+* (Apollon77) Prevent crash when accessing a state which is not controllable anymore
+
 ## 5.2.3 (2022-09-14)
 * (Apollon77) Optimize Accessory processing
 
