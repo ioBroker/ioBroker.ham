@@ -126,6 +126,33 @@ describe('Export for adapters that are based on this one (e.g. ham-wemo)', () =>
         assert.deepStrictEqual(adapter.timers, []);
     });
 
+    it('gives plugins the full time at shutdown if Homebridge needs time before it tells them', async () => {
+        const adapter = createHam('ham-wemo');
+        await start(adapter);
+        let pluginsTold;
+        FakeWrapper.last.finish = async () => {
+            // blocks like the synchronous write of the accessory cache
+            Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 300);
+            pluginsTold = performance.now();
+        };
+        await new Promise(resolve => adapter.emit('unload', resolve));
+        const time = performance.now() - pluginsTold;
+        // a timer can fire up to 1 ms early
+        assert.ok(time >= 999, `only ${time} ms`);
+    }).timeout(10000);
+
+    it('stops also if the shutdown of Homebridge fails', async () => {
+        const adapter = createHam('ham-wemo');
+        await start(adapter);
+        const warnings = [];
+        adapter.log.warn = message => warnings.push(message);
+        FakeWrapper.last.finish = async () => {
+            throw new Error('broken');
+        };
+        await new Promise(resolve => adapter.emit('unload', resolve));
+        assert.deepStrictEqual(warnings, ['Error while shutting down Homebridge: Error: broken']);
+    });
+
     describe('if a plugin changed config.json', () => {
         const written = { platforms: [{ platform: 'Test', token: 'old', list: [1, 2] }] };
         const changed = { platforms: [{ platform: 'Test', token: 'new', list: [1] }] };
