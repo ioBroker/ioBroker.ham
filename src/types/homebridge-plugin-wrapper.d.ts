@@ -1,6 +1,6 @@
 // homebridge-plugin-wrapper ships no typings. Only the members used by the adapter are declared.
 declare module 'homebridge-plugin-wrapper' {
-    import { EventEmitter } from 'node:events';
+    import type { EventEmitter } from 'node:events';
 
     export interface WrapperOptions {
         logger: {

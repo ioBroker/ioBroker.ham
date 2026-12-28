@@ -32,7 +32,6 @@
     "scripts": {
         "start": "vite",
         "build": "vite build",
-        "lint": "eslint -c eslint.config.mjs",
         "test": "vitest run"
     },
     "homepage": ".",

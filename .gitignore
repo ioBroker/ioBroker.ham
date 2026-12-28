@@ -20,3 +20,6 @@ maps/
 /admin/assets
 /admin/tab_m.html
 *.tsbuildinfo
+
+# Git worktrees of Claude Code
+.claude/worktrees/
