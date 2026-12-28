@@ -46,7 +46,7 @@
     "@iobroker/adapter-dev": "^2.0.0",
     "@iobroker/build-tools": "^3.0.3",
     "@iobroker/dev-server": "^0.9.2",
-    "@iobroker/ox-config": "^0.1.0",
+    "@iobroker/ox-config": "^0.1.1",
     "@iobroker/testing": "^6.3.6",
     "@iobroker/types": "^7.2.5",
     "@tsconfig/node22": "^22.0.8",
