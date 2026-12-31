@@ -21,7 +21,7 @@
     "%s will be updated to %s": "%s wird auf %s aktualisiert…",
     "%s will be removed": "%s wird entfernt…",
     "%s will be installed": "%s wird installiert…",
-    "Do you really want to remove %s": "%s wirklich entfernen?",
+    "Do you really want to remove %s": "%s und die zugehörige Konfiguration wirklich entfernen?",
     "Select config for %s": "Konfiguration für %s auswählen",
     "select_config_note_%s": "Bitte den Konfigurationsabschnitt von %s auswählen oder einen neuen anlegen:",
     "Preview": "Vorschau",

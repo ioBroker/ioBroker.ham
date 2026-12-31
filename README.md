@@ -98,6 +98,9 @@ Global Homebridge Config Directory Path:
 -->
 
 ## Changelog
+### **WORK IN PROGRESS**
+- (@Apollon77) Revised the texts of the settings dialog and the Homebridge tab, and replaced the translations in all languages with reviewed translations
+
 ### 6.0.2 (2026-12-28)
 - (@Apollon77) Fixed: the time Homebridge needs to save its cache no longer shortens the second that plugins have for asynchronous work when the adapter stops
 
@@ -123,7 +126,7 @@ Global Homebridge Config Directory Path:
 - (@Apollon77) Fixed: the update button of the Homebridge tab updates the plugin. Before, only the version in the settings was changed. All instances share the installed plugins, so use the same version in each of them.
 - (@Apollon77) Fixed: if a device rejects a value, the state gets the value of the device again
 - (@Apollon77) Fixed: a value that changed to `false`, 0 or an empty text during the start is not overwritten by the older value
-- (@Apollon77) Fixed: "Update Homebridge plugins from NPM on next start" without additional modules does not reinstall Homebridge at every start anymore
+- (@Apollon77) Fixed: "Update Homebridge plugins from npm on next start" without additional modules does not reinstall Homebridge at every start anymore
 - (@Apollon77) Fixed: after a restart during the installation of a plugin, the instance waits until npm has finished instead of starting a second npm
 - (@Apollon77) Homebridge tab: if a plugin has several configuration sections, the tab asks which one to edit, and removing the plugin removes all of them
 - (@Apollon77) Homebridge tab: saving does not revert changes that were made in the settings meanwhile

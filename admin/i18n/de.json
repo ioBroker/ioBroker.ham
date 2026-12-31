@@ -10,7 +10,7 @@
     "Check out the new Admin-tab \"Homebridge\" (needs to be activated manually) for a more convenient way to install Homebridge plugins and configure them (Beta).": "Im neuen Admin-Tab „Homebridge“ (muss manuell aktiviert werden) lassen sich Homebridge-Plugins bequemer installieren und konfigurieren (Beta).",
     "Additional NPM modules": "Zusätzliche npm-Module",
     "Update Homebridge plugins from NPM on next start": "Homebridge-Plugins beim nächsten Start von npm aktualisieren",
-    "Value polling interval (sec)": "Abfrageintervall der Werte (s)",
+    "Value polling interval (sec)": "Abfrageintervall der Werte (s, 0 = aus)",
     "Homebridge command line parameters": "Homebridge-Befehlszeilenparameter",
     "Enable the Homebridge Debug Logging": "Debug-Logging von Homebridge aktivieren",
     "Ignore Accessory-Information services": "Accessory-Information-Dienste ignorieren",
