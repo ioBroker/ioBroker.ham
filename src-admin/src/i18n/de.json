@@ -2,8 +2,8 @@
     "Search": "Suche",
     "Instance": "Instanz",
     "Global Mode": "Globaler Modus",
-    "global_mode_note": "Diese Instanz ist im globalen Modus konfiguriert. Die Installation von Modulen und Konfiguration findet ausserhalb von ioBroker statt, deshalb kann hier nichts konfiguriert werden.",
-    "invalid_config_note": "Die Homebridge-Konfiguration dieser Instanz ist kein gültiges JSON-Objekt. Bitte korrigieren Sie sie zuerst in den Instanzeinstellungen. Bis dahin können hier keine Plugins verwaltet werden.",
+    "global_mode_note": "Diese Instanz läuft im globalen Modus. Module werden außerhalb von ioBroker installiert und konfiguriert, deshalb kann hier nichts eingestellt werden.",
+    "invalid_config_note": "Die Homebridge-Konfiguration dieser Instanz ist kein gültiges JSON-Objekt. Bitte zuerst in den Instanzeinstellungen korrigieren. Bis dahin können hier keine Plugins verwaltet werden.",
     "Name": "Name",
     "Actions": "Aktionen",
     "Description": "Beschreibung",
@@ -29,7 +29,7 @@
     "New configuration": "Neue Konfiguration",
     "Cancel": "Abbrechen",
     "Configure %s": "%s konfigurieren",
-    "JSON Source": "JSON Quellcode",
+    "JSON Source": "JSON-Quelltext",
     "Form": "Formular",
     "Save": "Speichern"
 }
