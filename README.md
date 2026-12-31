@@ -99,7 +99,7 @@ Global Homebridge Config Directory Path:
 
 ## Changelog
 ### **WORK IN PROGRESS**
-- (@Apollon77) Revised the texts of the settings dialog and the Homebridge tab, and replaced the translations in all languages with reviewed translations
+- (@Apollon77) Revised all texts and the translations
 
 ### 6.0.2 (2026-12-28)
 - (@Apollon77) Fixed: the time Homebridge needs to save its cache no longer shortens the second that plugins have for asynchronous work when the adapter stops
