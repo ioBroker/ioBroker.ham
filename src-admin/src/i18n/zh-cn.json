@@ -4,7 +4,7 @@
     "Global Mode": "全局模式",
     "global_mode_note": "此实例以全局模式运行。模块在 ioBroker 之外安装和配置，因此无法在此处进行任何配置。",
     "invalid_config_note": "此实例的 Homebridge 配置不是有效的 JSON 对象。请先在实例设置中更正。在此之前，无法在此处管理插件。",
-    "Name": "名称",
+    "Name": "姓名",
     "Actions": "操作",
     "Description": "描述",
     "Installed": "已安装",
