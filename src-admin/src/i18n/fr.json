@@ -1,12 +1,12 @@
 {
     "Search": "Rechercher",
-    "Instance": "Instance",
+    "Instance": "Exemple",
     "Global Mode": "Mode global",
     "global_mode_note": "Cette instance fonctionne en mode global. Les modules sont installés et configurés en dehors d'ioBroker, rien ne peut donc être configuré ici.",
     "invalid_config_note": "La configuration Homebridge de cette instance n'est pas un objet JSON valide. Elle doit d'abord être corrigée dans les paramètres de l'instance. D'ici là, aucun plugin ne peut être géré ici.",
     "Name": "Nom",
     "Actions": "Actions",
-    "Description": "Description",
+    "Description": "La description",
     "Installed": "Installée",
     "Available": "Disponible",
     "Keywords": "Mots-clés",
@@ -31,5 +31,5 @@
     "Configure %s": "Configurer %s",
     "JSON Source": "Source JSON",
     "Form": "Formulaire",
-    "Save": "Enregistrer"
+    "Save": "sauvegarder"
 }
