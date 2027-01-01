@@ -1,6 +1,6 @@
 {
     "Search": "Zoeken",
-    "Instance": "Instantie",
+    "Instance": "Aanleg",
     "Global Mode": "Globale modus",
     "global_mode_note": "Deze instantie draait in de globale modus. Modules worden buiten ioBroker geïnstalleerd en geconfigureerd, daarom kan hier niets worden ingesteld.",
     "invalid_config_note": "De Homebridge-configuratie van deze instantie is geen geldig JSON-object. Deze moet eerst in de instellingen van de instantie worden gecorrigeerd. Tot die tijd kunnen hier geen plugins worden beheerd.",
@@ -27,7 +27,7 @@
     "Preview": "Voorbeeld",
     "Select": "Selecteren",
     "New configuration": "Nieuwe configuratie",
-    "Cancel": "Annuleren",
+    "Cancel": "Annuleer",
     "Configure %s": "%s configureren",
     "JSON Source": "JSON-broncode",
     "Form": "Formulier",
