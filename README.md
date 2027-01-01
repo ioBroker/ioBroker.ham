@@ -47,7 +47,7 @@ installation as ioBroker process. **In this case the Homebridge server is starte
 
 Additionally, all states from Homebridge are available as states in ioBroker and allow to be controlled from ioBroker.
 
-For this to work you need to provide the location of the systems global node-modules folder. For this call **npm root -g**. Additionally, you need to provide the path of the Homebridge configuration directory (usually .homebridge in the "users" folder).
+For this to work you need to provide the directory of the global Homebridge installation: the folder `homebridge` inside the global node_modules folder that **npm root -g** shows (e.g. `/usr/lib/node_modules/homebridge`). Additionally, you need to provide the path of the Homebridge configuration directory (usually .homebridge in the "users" folder).
 
 **IMPORTANT: ioBroker runs as user "iobroker", but Homebridge normally as root or Homebridge user (depending on how you installed it). You need to make sure that the Homebridge "persistence" folder can be accessed by the ioBroker user, else you will see errors that the file can not be saved (which can crash the adapter!)**
 
@@ -98,6 +98,9 @@ Global Homebridge Config Directory Path:
 -->
 
 ## Changelog
+### **WORK IN PROGRESS**
+- (@Apollon77) Revised all texts and the translations
+
 ### 6.0.2 (2026-12-28)
 - (@Apollon77) Fixed: the time Homebridge needs to save its cache no longer shortens the second that plugins have for asynchronous work when the adapter stops
 
@@ -123,7 +126,7 @@ Global Homebridge Config Directory Path:
 - (@Apollon77) Fixed: the update button of the Homebridge tab updates the plugin. Before, only the version in the settings was changed. All instances share the installed plugins, so use the same version in each of them.
 - (@Apollon77) Fixed: if a device rejects a value, the state gets the value of the device again
 - (@Apollon77) Fixed: a value that changed to `false`, 0 or an empty text during the start is not overwritten by the older value
-- (@Apollon77) Fixed: "update all modules" without additional modules does not reinstall Homebridge at every start anymore
+- (@Apollon77) Fixed: "Update Homebridge plugins from npm on next start" without additional modules does not reinstall Homebridge at every start anymore
 - (@Apollon77) Fixed: after a restart during the installation of a plugin, the instance waits until npm has finished instead of starting a second npm
 - (@Apollon77) Homebridge tab: if a plugin has several configuration sections, the tab asks which one to edit, and removing the plugin removes all of them
 - (@Apollon77) Homebridge tab: saving does not revert changes that were made in the settings meanwhile
