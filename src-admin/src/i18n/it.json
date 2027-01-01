@@ -1,6 +1,6 @@
 {
     "Search": "Cerca",
-    "Instance": "Istanza",
+    "Instance": "Esempio",
     "Global Mode": "Modalità globale",
     "global_mode_note": "Questa istanza funziona in modalità globale. I moduli vengono installati e configurati al di fuori di ioBroker, quindi qui non è possibile configurare nulla.",
     "invalid_config_note": "La configurazione Homebridge di questa istanza non è un oggetto JSON valido. Correggerla prima nelle impostazioni dell'istanza. Fino ad allora qui non è possibile gestire alcun plugin.",
@@ -31,5 +31,5 @@
     "Configure %s": "Configura %s",
     "JSON Source": "Sorgente JSON",
     "Form": "Modulo",
-    "Save": "Salva"
+    "Save": "Salvare"
 }
