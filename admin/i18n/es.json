@@ -1,5 +1,5 @@
 {
-    "Main settings": "Ajustes generales",
+    "Main settings": "Configuración general",
     "Homebridge adapter mode": "Modo del adaptador Homebridge",
     "Wrapper Mode (just run Homebridge plugins in ioBroker, no bridge advertised)": "Modo wrapper (solo ejecutar plugins de Homebridge en ioBroker, no se publica ningún puente)",
     "Global Mode (start an existing compatible Homebridge service installed globally on your system)": "Modo global (iniciar un Homebridge existente y compatible, instalado globalmente en este sistema)",

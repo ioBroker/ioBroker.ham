@@ -1,5 +1,5 @@
 {
-    "Search": "Suche",
+    "Search": "Suchen",
     "Instance": "Instanz",
     "Global Mode": "Globaler Modus",
     "global_mode_note": "Diese Instanz läuft im globalen Modus. Module werden außerhalb von ioBroker installiert und konfiguriert, deshalb kann hier nichts eingestellt werden.",
